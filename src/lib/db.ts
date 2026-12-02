@@ -33,6 +33,19 @@ export interface LetterTemplate { id: string; letter_type: string; name: string;
 
 export interface PublicFormInfo { full_name: string; position: string; join_date: string; company_name: string; submitted: boolean }
 
+// Browser storage that falls back to memory where localStorage is blocked (private mode, sandboxed previews).
+const mem: Record<string, string> = {}
+const store = {
+  getItem(k: string) { try { return localStorage.getItem(k) } catch { return mem[k] ?? null } },
+  setItem(k: string, v: string) {
+    try { localStorage.setItem(k, v) } catch (e) {
+      if (e instanceof DOMException && /quota/i.test(e.name)) throw e
+      mem[k] = v
+    }
+  },
+  removeItem(k: string) { try { localStorage.removeItem(k) } catch { /* ignore */ } delete mem[k] },
+}
+
 // ---------- Connection config ----------
 // Order: build-time env vars → values saved in this browser (Settings → Connection) → demo mode.
 
@@ -43,18 +56,18 @@ export function getConnection(): { url: string; key: string; source: 'env' | 'br
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
   if (url && key) return { url, key, source: 'env' }
   try {
-    const saved = JSON.parse(localStorage.getItem(LS_CONN) || 'null')
+    const saved = JSON.parse(store.getItem(LS_CONN) || 'null')
     if (saved?.url && saved?.key) return { ...saved, source: 'browser' }
   } catch { /* ignore */ }
   return null
 }
 
 export function saveConnection(url: string, key: string) {
-  localStorage.setItem(LS_CONN, JSON.stringify({ url: url.trim(), key: key.trim() }))
+  store.setItem(LS_CONN, JSON.stringify({ url: url.trim(), key: key.trim() }))
 }
 
 export function clearConnection() {
-  localStorage.removeItem(LS_CONN)
+  store.removeItem(LS_CONN)
 }
 
 // ---------- Interface ----------
@@ -189,16 +202,16 @@ type Store = Record<string, Record<string, unknown>[]> & { __settings?: unknown;
 function demoDB(): DB {
   const load = (): Store => {
     try {
-      const s = JSON.parse(localStorage.getItem(LS_DATA) || 'null')
+      const s = JSON.parse(store.getItem(LS_DATA) || 'null')
       if (s) return s
     } catch { /* ignore */ }
     const fresh = { ...demoData(), letter_templates: DEFAULT_TEMPLATES.map((t) => ({ ...t, id: uid(), created_at: new Date().toISOString() })) } as unknown as Store
-    localStorage.setItem(LS_DATA, JSON.stringify(fresh))
+    store.setItem(LS_DATA, JSON.stringify(fresh))
     return fresh
   }
   const save = (s: Store) => {
     try {
-      localStorage.setItem(LS_DATA, JSON.stringify(s))
+      store.setItem(LS_DATA, JSON.stringify(s))
     } catch {
       throw new Error('Browser storage is full. In demo mode, files are kept in the browser — connect Supabase for real use.')
     }
@@ -323,7 +336,7 @@ export function applyFormData(staff: Record<string, unknown>, data: Record<strin
 }
 
 export function resetDemo() {
-  localStorage.removeItem(LS_DATA)
+  store.removeItem(LS_DATA)
 }
 
 const conn = getConnection()
