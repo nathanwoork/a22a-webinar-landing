@@ -1,8 +1,109 @@
-# A22A webinar landing page (prototype)
+# Midor HR Dashboard
 
-Example landing page for the A22A free webinar funnel, in the A22A brand.
+One place to track every staff member, from offer letter to CP22A.
 
-- `index.html` is a single self-contained file (fonts, logos and styles are embedded).
-- Served with GitHub Pages from the `main` branch root.
+**What it does**
 
-Figures and copy in square brackets are placeholders. The sign-up form is a demo: it saves nothing. The calendar connection test only works when the page is opened inside claude.ai.
+- **New staff checklist**: offer letter, contract stamping, handbook, TP3, and CP22 (due 30 days after joining).
+- **Employment form link**: create the profile, then send a private link by WhatsApp or email. The new hire fills in personal, bank, EPF/SOCSO/tax and emergency details, and uploads IC, resume, certificates and TP3. Everything lands in their profile and the checklist ticks itself.
+- **Reminders**: probation due, birthdays, work anniversaries, CP22/CP22A, open onboarding tasks, forms not returned, EA forms (January–February), and **rate changes**. A staff member can sign an increment letter this month while the new rate starts next month; the dashboard shows how many staff change rate in each payroll month, with a "payroll updated" tick.
+- **Letters**: offer, confirmation, probation extension, show cause, warning, increment, promotion, resignation acceptance, and certificate of service. They're filled in from the staff profile, can be edited before printing, print or save as PDF on your letterhead, and are kept on the profile.
+- **Leave & MC**: record each application (annual, MC, emergency, unpaid, hospitalisation, maternity, paternity). You get an automatic monthly summary, a CSV export, and each person's yearly balance against the Employment Act minimums.
+- **Documents**: IC, resume, certificates, TP3, contract, and **EA forms by year**.
+- **Search any staff member** (press `/`) to see their full timeline: joined → confirmed → increments/promotions → letters → left.
+- **Form E report**: employees at 1 Jan, joined and left during the year, and employees at 31 Dec, with name lists, monthly headcount and a CSV export.
+- **Calendar & email**: add reminders to Google Calendar (one-off or a self-updating feed), and get a weekly reminder email.
+
+The app opens in **demo mode** with sample staff, so you can try everything straight away. Demo data stays in your browser only.
+
+---
+
+## Setup (about 15 minutes, one time)
+
+### 1. Create the database (free)
+
+1. Sign up at [supabase.com](https://supabase.com) → **New project**. Choose region **Southeast Asia (Singapore)** and a strong database password.
+2. Open **SQL Editor → New query**, paste everything from [`supabase/schema.sql`](supabase/schema.sql), and click **Run**.
+3. Add yourself as the first admin. In a new query, run this with your own email:
+   ```sql
+   insert into public.admins (email) values ('you@example.com') on conflict do nothing;
+   ```
+4. **Authentication → URL Configuration**: set **Site URL** to the address where the dashboard is hosted (step 2), e.g. `https://<your-github-name>.github.io/midor-hr-dashboard/`.
+5. **Project Settings → API**: copy the **Project URL** and the **anon public** key.
+
+### 2. Put the dashboard online
+
+**Option A: GitHub Pages (already set up in this repo)**
+
+1. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Optional: under **Settings → Secrets and variables → Actions**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` so every device connects automatically.
+3. Merge to `main`. The workflow in `.github/workflows/deploy.yml` builds and publishes the site.
+
+**Option B: Vercel.** Import the repo, keep the defaults (Vite), and add the same two environment variables.
+
+If you skip the environment variables, open the dashboard and go to **Settings → Connection & backup**, then paste the URL and anon key. They're saved in that browser.
+
+### 3. Sign in
+
+Open the dashboard, choose **Create an account** with the email you added as admin, confirm it from your inbox, and sign in.
+
+To add HR/admin colleagues: **Settings → Team → Add admin**, then they create an account with that email. Only emails on this list can see any data, even if someone else signs up.
+
+> The anon key is designed to be public. Staff data is protected by login plus the admin list, enforced inside the database by row-level security. Uploaded files are in a private bucket and open through short-lived links only.
+
+---
+
+## Email reminders (optional)
+
+The dashboard already shows every reminder. To also get a weekly email:
+
+1. Create a free account at [resend.com](https://resend.com) and get an API key. To send from your own domain, verify it in Resend; otherwise emails come from `onboarding@resend.dev` and can only go to your Resend login email.
+2. Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then from this folder run:
+   ```bash
+   supabase login
+   supabase link --project-ref <your-project-ref>
+   supabase secrets set RESEND_API_KEY=<key> DIGEST_FROM="Midor HR <hr@yourdomain.com>"
+   supabase functions deploy reminder-digest
+   ```
+3. In the dashboard, open **Settings → Calendar & email**, enter who receives the email, and click **Send test email now**.
+4. Schedule it every Monday at 8am Malaysia time (00:00 UTC). In Supabase, open **Database → Extensions** and enable `pg_cron` and `pg_net`, then run this in the SQL Editor:
+   ```sql
+   select cron.schedule('hr-weekly-digest', '0 0 * * 1', $$
+     select net.http_post(
+       url := 'https://<your-project-ref>.supabase.co/functions/v1/reminder-digest',
+       headers := jsonb_build_object('Authorization', 'Bearer <your-service-role-key>', 'Content-Type', 'application/json'),
+       body := '{}'::jsonb
+     );
+   $$);
+   ```
+   The service role key is under **Project Settings → API**. Keep it secret and never put it in the app or in GitHub.
+
+## Google Calendar
+
+- **Quick**: click the calendar icon next to any reminder on the dashboard, or go to **Settings → Calendar & email → Download calendar file** and import it in Google Calendar (**Settings → Import & export**).
+- **Self-updating feed**: deploy the feed with `supabase functions deploy calendar-feed --no-verify-jwt`. Then go to **Settings → Calendar & email → Create feed link**, and in Google Calendar choose **Other calendars → + → From URL**. Anyone with that link can see the calendar entries (names and dates only), so use **Replace feed link** if it leaks.
+
+---
+
+## Customising
+
+| What | Where |
+|---|---|
+| Company name, address, signatory | In the app: **Settings → Company** |
+| Letter wording | In the app: **Settings → Letter templates**. `{{placeholders}}` are filled automatically; any new `{{name}}` becomes an input box |
+| Employment form questions | `src/lib/formFields.ts` |
+| Onboarding / offboarding checklist items | `ONBOARDING_TASKS`, `OFFBOARDING_TASKS` in `supabase/functions/_shared/hr.ts` |
+| Reminder rules (probation, CP22 30-day rule, EA deadline…) | `computeReminders` in `supabase/functions/_shared/hr.ts` |
+| Colours | CSS variables at the top of `src/styles.css` |
+
+## Development
+
+```bash
+npm install
+npm run dev      # http://localhost:5173 (demo mode unless .env.local is set)
+npm run build
+```
+
+Built with React + Vite + TypeScript and Supabase (Postgres, Auth, Storage, Edge Functions). Routing uses `#/` URLs, so it works on any static host without extra config.
+
+> Statutory notes (CP22 within 30 days, CP22A at least 30 days before the last day where required, EA by end of February, Form E by 31 March, Employment Act leave minimums) are built-in reminders, not legal advice. Check LHDN and JTK guidance for your situation.
