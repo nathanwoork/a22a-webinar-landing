@@ -1,0 +1,82 @@
+import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Plus, Download, Users } from 'lucide-react'
+import { useData } from '../lib/store'
+import { PageHead, Card, StatusBadge, Avatar, Empty, Input, downloadFile, toCSV } from '../components/ui'
+import { currentPosition, currentSalary, fmtDate, probationEnd, serviceLabel, staffStatus, STATUS_LABEL, type StaffStatus } from '../../supabase/functions/_shared/hr.ts'
+
+export default function StaffList() {
+  const { staff, changes, today } = useData()
+  const nav = useNavigate()
+  const [q, setQ] = useState('')
+  const [status, setStatus] = useState<'current' | StaffStatus | 'all'>('current')
+  const [dept, setDept] = useState('')
+
+  const depts = Array.from(new Set(staff.map((s) => s.department).filter(Boolean))) as string[]
+
+  const rows = useMemo(() => {
+    const t = q.toLowerCase()
+    return staff
+      .map((s) => ({ s, st: staffStatus(s, today) }))
+      .filter(({ s, st }) =>
+        (status === 'all' || (status === 'current' ? st !== 'left' : st === status)) &&
+        (!dept || s.department === dept) &&
+        (!t || [s.full_name, s.preferred_name, s.ic_no, s.position, s.email].some((v) => v?.toLowerCase().includes(t))),
+      )
+      .sort((a, b) => a.s.full_name.localeCompare(b.s.full_name))
+  }, [staff, q, status, dept, today])
+
+  const exportCSV = () => {
+    downloadFile(`staff-list-${today}.csv`, toCSV([
+      ['Name', 'Preferred name', 'IC', 'Position', 'Department', 'Type', 'Join date', 'Confirmed', 'End date', 'Status', 'Current salary', 'Phone', 'Email'],
+      ...rows.map(({ s, st }) => [s.full_name, s.preferred_name, s.ic_no, currentPosition(s, changes, today), s.department, s.employment_type, s.join_date, s.confirmed_date, s.end_date, STATUS_LABEL[st], currentSalary(s, changes, today), s.phone, s.email]),
+    ]), 'text/csv')
+  }
+
+  return (
+    <>
+      <PageHead title="Staff" sub={`${rows.length} shown`} actions={<>
+        <button className="btn" onClick={exportCSV}><Download size={16} /> Export CSV</button>
+        <Link to="/staff/new" className="btn btn-primary"><Plus size={16} /> Add staff</Link>
+      </>} />
+      <Card>
+        <div className="filters">
+          <Input placeholder="Filter by name, IC, position…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select className="input" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+            <option value="current">Current staff</option>
+            <option value="all">All (incl. left)</option>
+            {(Object.keys(STATUS_LABEL) as StaffStatus[]).map((k) => <option key={k} value={k}>{STATUS_LABEL[k]}</option>)}
+          </select>
+          <select className="input" value={dept} onChange={(e) => setDept(e.target.value)}>
+            <option value="">All departments</option>
+            {depts.map((d) => <option key={d}>{d}</option>)}
+          </select>
+        </div>
+        {rows.length === 0 ? <Empty icon={<Users size={28} />} title="No staff match">Try another filter, or add a new staff member.</Empty> : (
+          <div className="table-wrap">
+            <table className="table hover">
+              <thead><tr><th>Name</th><th>Position</th><th>Joined</th><th>Service</th><th>Status</th><th>Probation / confirmed</th></tr></thead>
+              <tbody>
+                {rows.map(({ s, st }) => (
+                  <tr key={s.id} onClick={() => nav(`/staff/${s.id}`)} className="clickable">
+                    <td>
+                      <div className="name-cell">
+                        <Avatar name={s.full_name} size={32} />
+                        <div><Link to={`/staff/${s.id}`} onClick={(e) => e.stopPropagation()}><strong>{s.full_name}</strong></Link><div className="muted small">{s.ic_no || 'IC not recorded'}</div></div>
+                      </div>
+                    </td>
+                    <td>{currentPosition(s, changes, today)}<div className="muted small">{s.department}</div></td>
+                    <td className="nowrap">{fmtDate(s.join_date)}</td>
+                    <td className="nowrap">{serviceLabel(s.join_date, s.end_date && s.end_date < today ? s.end_date : today)}</td>
+                    <td><StatusBadge status={st} /></td>
+                    <td className="nowrap small">{s.confirmed_date ? `Confirmed ${fmtDate(s.confirmed_date)}` : st === 'left' ? '—' : `Ends ${fmtDate(probationEnd(s))}`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
+  )
+}
