@@ -21,6 +21,8 @@ import JobDescriptions from './pages/JobDescriptions'
 import Org from './pages/Org'
 import DocTracker from './pages/DocTracker'
 import Review from './pages/Review'
+import Compliance from './pages/Compliance'
+import Guide from './pages/Guide'
 import { ConfirmHost } from './components/confirm'
 import PublicForm from './pages/PublicForm'
 
@@ -54,6 +56,8 @@ function Admin() {
             <Route path="/org" element={<Org />} />
             <Route path="/documents" element={<DocTracker />} />
             <Route path="/review" element={<Review />} />
+            <Route path="/compliance" element={<Compliance />} />
+            <Route path="/guide" element={<Guide />} />
             <Route path="/salary" element={<Salary />} />
             <Route path="/letters" element={<Letters />} />
             <Route path="/leave" element={<Leave />} />

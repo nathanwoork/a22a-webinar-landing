@@ -149,6 +149,14 @@ create table if not exists public.review_items (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.compliance_checks (
+  id uuid primary key default gen_random_uuid(),
+  key text not null,
+  done_on date not null,
+  note text,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists salary_changes_staff_idx on public.salary_changes(staff_id);
 create index if not exists leave_records_staff_idx on public.leave_records(staff_id);
 create index if not exists staff_docs_staff_idx on public.staff_docs(staff_id);
@@ -158,7 +166,7 @@ create index if not exists letters_staff_idx on public.letters(staff_id);
 do $$
 declare t text;
 begin
-  foreach t in array array['admins','staff','salary_changes','leave_records','staff_docs','letters','letter_templates','settings','job_descriptions','review_items'] loop
+  foreach t in array array['admins','staff','salary_changes','leave_records','staff_docs','letters','letter_templates','settings','job_descriptions','review_items','compliance_checks'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "admins full access" on public.%I', t);
     execute format('create policy "admins full access" on public.%I for all to authenticated using (public.is_admin()) with check (public.is_admin())', t);

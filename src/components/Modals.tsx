@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { Copy, MessageCircle, Mail, RefreshCw } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
 import { calendarFor } from '../lib/workweek'
+import { MIN_WAGE } from '../lib/compliance'
 import { db, storagePath, getConnection, isPublicKey } from '../lib/db'
 import { Modal, Field, Input, Select, Textarea } from './ui'
 import {
-  currentPosition, currentSalary, suggestDays, LEAVE_TYPES, DOC_TYPES, parts, addMonths, iso,
+  currentPosition, currentSalary, suggestDays, LEAVE_TYPES, DOC_TYPES, parts, addMonths, iso, between, fmtMoney, leaveDaysInRange, statutoryLeave,
   type Staff, type SalaryChange, type ChangeType, type LeaveRecord, type LeaveType, type StaffDoc,
 } from '../../supabase/functions/_shared/hr.ts'
 
@@ -91,6 +92,7 @@ export function SalaryChangeModal({ staffId, onClose }: { staffId?: string; onCl
         {f.change_type === 'promotion' && <Field label="New position *"><Input required value={f.new_position} onChange={set('new_position')} placeholder={s ? `Currently ${currentPosition(s, changes, today)}` : ''} /></Field>}
         <Field label="Current salary (RM)"><Input type="number" step="0.01" value={f.old_salary} onChange={set('old_salary')} /></Field>
         <Field label="New salary (RM) *"><Input type="number" step="0.01" required={f.change_type !== 'promotion'} value={f.new_salary} onChange={set('new_salary')} /></Field>
+        {Number(f.new_salary) > 0 && Number(f.new_salary) < MIN_WAGE && <p className="warn-note field-wide" role="status">This is below the minimum wage of {fmtMoney(MIN_WAGE)} a month.</p>}
         <Field label="Letter signed on"><Input type="date" value={f.signed_date} onChange={set('signed_date')} /></Field>
         <Field label="New rate effective from *" hint="Payroll month the new rate starts"><Input type="date" required value={f.effective_date} onChange={set('effective_date')} /></Field>
         <Field label="Notes" wide><Input value={f.notes} onChange={set('notes')} placeholder="e.g. Annual review 2026" /></Field>
@@ -105,7 +107,7 @@ export function SalaryChangeModal({ staffId, onClose }: { staffId?: string; onCl
 // ---------- Leave ----------
 
 export function LeaveModal({ staffId, record, onClose }: { staffId?: string; record?: LeaveRecord; onClose: () => void }) {
-  const { staff, today, settings, reload } = useData()
+  const { staff, leave, today, settings, reload } = useData()
   const toast = useToast()
   const current = staff.filter((s) => !s.end_date || s.end_date >= addMonths(today, -2)).sort((a, b) => a.full_name.localeCompare(b.full_name))
   const [f, setF] = useState({
@@ -120,6 +122,23 @@ export function LeaveModal({ staffId, record, onClose }: { staffId?: string; rec
   const [busy, setBusy] = useState(false)
 
   const calendar = (id: string) => calendarFor(settings, staff.find((x) => x.id === id)?.department)
+  // Warns, but never blocks, when a record goes past the legal or company limit.
+  const warning = (() => {
+    const s = staff.find((x) => x.id === f.staff_id)
+    const n = Number(f.days) || 0
+    if (!s || !n) return ''
+    const y = parts(f.start_date).y
+    const used = leave.filter((l) => l.staff_id === s.id && l.leave_type === f.leave_type && l.id !== record?.id).reduce((t, l) => t + leaveDaysInRange(l, iso(y, 1, 1), iso(y, 12, 31)), 0) + n
+    const served = s.join_date && f.start_date > s.join_date ? between(s.join_date, f.start_date).years : 0
+    const min = statutoryLeave(served)
+    const cap = f.leave_type === 'annual' ? s.annual_leave_override ?? min.annual : f.leave_type === 'mc' ? min.sick : f.leave_type === 'hospitalisation' ? 60 : 0
+    if (cap && used > cap) return `This brings the ${y} total to ${used} days, above the entitlement of ${cap}.`
+    if (f.leave_type === 'maternity' && n < 98) return 'Maternity leave is at least 98 days in a row, counting rest days and public holidays. Change the number of days if this is the whole leave.'
+    if (f.leave_type === 'paternity' && n < 7) return 'Paternity leave is 7 days in a row, counting rest days and public holidays.'
+    if (f.leave_type === 'paternity' && s.join_date && served < 1) return 'Paid paternity leave needs at least 12 months of service.'
+    return ''
+  })()
+
   const setDates = (k: 'start_date' | 'end_date', v: string) => {
     const n = { ...f, [k]: v }
     if (n.end_date < n.start_date) n.end_date = n.start_date
@@ -167,6 +186,7 @@ export function LeaveModal({ staffId, record, onClose }: { staffId?: string; rec
         <Field label="From"><Input type="date" required value={f.start_date} onChange={(e) => setDates('start_date', e.target.value)} /></Field>
         <Field label="To"><Input type="date" required value={f.end_date} min={f.start_date} onChange={(e) => setDates('end_date', e.target.value)} /></Field>
         <Field label="Number of days" hint="Skips rest days and public holidays. Use 0.5 for a half day."><Input type="number" step="0.5" min="0" required value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></Field>
+        {warning && <p className="warn-note field-wide" role="status">{warning}</p>}
         {db.mode !== 'claude' && <Field label={f.leave_type === 'mc' || f.leave_type === 'hospitalisation' ? 'MC / medical slip' : 'Attachment'}>
           <Input type="file" accept="image/*,.pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} />
         </Field>}

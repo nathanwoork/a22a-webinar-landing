@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useData, useToast } from '../lib/store'
+import { MIN_WAGE } from '../lib/compliance'
 import { db } from '../lib/db'
 import { PageHead, Card, Field, Input, Select, Textarea } from '../components/ui'
 import { dobFromIC, genderFromIC, type Staff } from '../../supabase/functions/_shared/hr.ts'
@@ -81,6 +82,7 @@ export default function StaffNew() {
             <Field label="Join date *"><Input type="date" required value={f.join_date} onChange={set('join_date')} /></Field>
             <Field label="Probation (months)"><Input type="number" min={0} max={24} value={f.probation_months} onChange={set('probation_months')} /></Field>
             <Field label="Starting basic salary (RM)"><Input type="number" min={0} step="0.01" value={f.starting_salary} onChange={set('starting_salary')} /></Field>
+            {Number(f.starting_salary) > 0 && Number(f.starting_salary) < MIN_WAGE && <p className="warn-note field-wide" role="status">This is below the minimum wage of RM {MIN_WAGE.toLocaleString()} a month.</p>}
             <Field label="Notes" wide><Textarea value={f.notes} onChange={set('notes')} /></Field>
           </div>
         </Card>

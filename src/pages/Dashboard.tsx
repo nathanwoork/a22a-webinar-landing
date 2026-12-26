@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Users, Hourglass, UserPlus, UserMinus, Cake, Award, TrendingUp, FileText, CalendarPlus, CalendarDays, AlertTriangle, ClipboardList, Mail, LogOut, Receipt, CheckCircle2, Plus } from 'lucide-react'
+import { Users, Hourglass, UserPlus, UserMinus, Cake, Award, TrendingUp, FileText, CalendarPlus, CalendarDays, AlertTriangle, Scale, ClipboardList, Mail, LogOut, Receipt, CheckCircle2, Plus } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
 import { db } from '../lib/db'
+import { complianceFindings, deadlineReminders } from '../lib/compliance'
 import { Card, Stat, PageHead, Badge, Empty, Avatar, Tabs } from '../components/ui'
 import {
   computeReminders, isActive, staffStatus, parts, monthRange, MONTHS, fmtDate, fmtMoney, leaveDaysInRange, LEAVE_TYPES,
@@ -11,7 +12,7 @@ import {
 
 export const KIND_ICON: Record<ReminderKind, typeof Users> = {
   probation: Hourglass, birthday: Cake, anniversary: Award, rate_change: TrendingUp, cp22: Receipt, cp22a: Receipt,
-  onboarding: ClipboardList, form: Mail, ea_form: FileText, last_day: LogOut, joining: UserPlus, contract: FileText,
+  onboarding: ClipboardList, form: Mail, ea_form: FileText, last_day: LogOut, joining: UserPlus, contract: FileText, compliance: Scale,
 }
 
 export function gcalLink(r: { title: string; date: string; detail?: string }) {
@@ -22,7 +23,7 @@ export function gcalLink(r: { title: string; date: string; detail?: string }) {
 }
 
 export default function Dashboard() {
-  const { staff, changes, leave, docs, review, jds, today, reload } = useData()
+  const { staff, changes, leave, docs, review, jds, checks, today, reload } = useData()
   const toast = useToast()
   const { y, m } = parts(today)
   const [horizon, setHorizon] = useState(30)
@@ -38,7 +39,8 @@ export default function Dashboard() {
   const joinedYear = staff.filter((s) => !s.status_unclear && parts(s.join_date).y === y && s.join_date <= today)
   const leftYear = staff.filter((s) => s.end_date && parts(s.end_date).y === y && s.end_date < today)
 
-  const reminders = useMemo(() => computeReminders(staff, changes, docs, today, horizon), [staff, changes, docs, today, horizon])
+  const reminders = useMemo(() => [...computeReminders(staff, changes, docs, today, horizon), ...deadlineReminders(checks, today, horizon)].sort((a, b) => a.date.localeCompare(b.date)), [staff, changes, docs, checks, today, horizon])
+  const toFix = useMemo(() => complianceFindings({ staff, changes, leave, docs, today }).filter((f) => f.level === 'fix').length, [staff, changes, leave, docs, today])
   const kinds = Array.from(new Set(reminders.map((r) => r.kind)))
   const shown = filter === 'all' ? reminders : reminders.filter((r) => r.kind === filter)
 
@@ -103,8 +105,9 @@ export default function Dashboard() {
         </>}
       />
 
-      {(openReview > 0 || draftJds > 0) && (
-        <div className="callout"><strong>Before you rely on these records</strong><ul>
+      {(openReview > 0 || draftJds > 0 || toFix > 0) && (
+        <div className="callout"><strong>Needs your attention</strong><ul>
+          {toFix > 0 && <li><Link to="/compliance">{toFix} legal {toFix > 1 ? 'points' : 'point'} to fix</Link> on the Compliance page.</li>}
           {openReview > 0 && <li><Link to="/review">{openReview} details to confirm</Link> that the staff files don't settle.</li>}
           {draftJds > 0 && <li><Link to="/roles">{draftJds} job descriptions are drafts</Link> waiting for your review.</li>}
         </ul></div>

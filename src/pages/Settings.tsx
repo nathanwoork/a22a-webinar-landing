@@ -212,7 +212,7 @@ function Reminders() {
 
 function Connection() {
   const toast = useToast()
-  const { staff, changes, leave, docs, letters, templates, jds, review, settings } = useData()
+  const { staff, changes, leave, docs, letters, templates, jds, review, checks, settings } = useData()
   const download = useDownload()
   const conn = getConnection()
   const [url, setUrl] = useState(conn?.source === 'browser' ? conn.url : '')
@@ -223,7 +223,7 @@ function Connection() {
     saveConnection(url, key)
     location.reload()
   }
-  const backup = () => download(`midor-hr-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exported_at: new Date().toISOString(), settings, staff, salary_changes: changes, leave_records: leave, staff_docs: docs, letters, letter_templates: templates, job_descriptions: jds, review_items: review }, null, 2), 'application/json')
+  const backup = () => download(`midor-hr-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exported_at: new Date().toISOString(), settings, staff, salary_changes: changes, leave_records: leave, staff_docs: docs, letters, letter_templates: templates, job_descriptions: jds, review_items: review, compliance_checks: checks }, null, 2), 'application/json')
 
   if (db.mode === 'claude') return (
     <div className="grid-2">

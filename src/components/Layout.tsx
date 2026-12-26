@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Home, Users, FileText, CalendarDays, BarChart3, Settings as Cog, Search, LogOut, TrendingUp, Menu, FlaskConical, Briefcase, Network, FolderCheck, ListChecks, Lock } from 'lucide-react'
+import { Home, Users, FileText, CalendarDays, BarChart3, Settings as Cog, Search, LogOut, TrendingUp, Menu, FlaskConical, Briefcase, Network, FolderCheck, ListChecks, Lock, Scale, BookOpen } from 'lucide-react'
 import { useData } from '../lib/store'
 import { db } from '../lib/db'
 import { Avatar, StatusBadge } from './ui'
@@ -15,6 +15,8 @@ const NAV = [
   { to: '/letters', label: 'Letters', icon: FileText },
   { to: '/leave', label: 'Leave & MC', icon: CalendarDays },
   { to: '/documents', label: 'Documents', icon: FolderCheck },
+  { to: '/compliance', label: 'Compliance', icon: Scale },
+  { to: '/guide', label: 'Good to know', icon: BookOpen },
   { to: '/reports', label: 'Reports', icon: BarChart3 },
   { to: '/review', label: 'To confirm', icon: ListChecks },
   { to: '/settings', label: 'Settings', icon: Cog },

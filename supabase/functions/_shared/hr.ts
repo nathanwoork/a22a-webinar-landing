@@ -428,7 +428,7 @@ export function parseHolidays(text: string) {
 
 export type ReminderKind =
   | 'probation' | 'birthday' | 'anniversary' | 'rate_change' | 'cp22' | 'cp22a'
-  | 'onboarding' | 'form' | 'ea_form' | 'last_day' | 'joining' | 'contract'
+  | 'onboarding' | 'form' | 'ea_form' | 'last_day' | 'joining' | 'contract' | 'compliance'
 
 export interface Reminder {
   id: string
@@ -454,6 +454,7 @@ export const REMINDER_LABEL: Record<ReminderKind, string> = {
   last_day: 'Last day',
   joining: 'Joining',
   contract: 'Contract ends',
+  compliance: 'Deadline',
 }
 
 export function displayName(s: Staff) {
