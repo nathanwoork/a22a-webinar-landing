@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Download, Users } from 'lucide-react'
 import { useData, useDownload } from '../lib/store'
 import { PageHead, Card, StatusBadge, Avatar, Empty, Input, toCSV } from '../components/ui'
-import { currentPosition, currentSalary, fmtDate, probationEnd, serviceLabel, staffStatus, STATUS_LABEL, type StaffStatus } from '../../supabase/functions/_shared/hr.ts'
+import { currentPosition, currentSalary, fmtDate, NO_DATA, probationEnd, serviceLabel, staffStatus, STATUS_LABEL, type StaffStatus } from '../../supabase/functions/_shared/hr.ts'
 
 export default function StaffList() {
   const { staff, changes, today } = useData()
@@ -75,7 +75,7 @@ export default function StaffList() {
                       </div>
                     </td>
                     <td>{currentPosition(s, changes, today)}<div className="muted small">{s.department}</div></td>
-                    <td className="nowrap">{fmtDate(s.join_date)}</td>
+                    <td className="nowrap">{s.join_date ? fmtDate(s.join_date) : NO_DATA}</td>
                     <td className="nowrap">{serviceLabel(s.join_date, s.end_date && s.end_date < today ? s.end_date : today)}</td>
                     <td><StatusBadge status={st} /></td>
                     <td className="nowrap small">{s.confirmed_date ? `Confirmed ${fmtDate(s.confirmed_date)}` : st === 'left' || !s.join_date ? '—' : st === 'confirmed' ? 'Date not recorded' : `Ends ${fmtDate(probationEnd(s))}`}</td>

@@ -1,7 +1,7 @@
 // Labour-law checks and company deadlines. Figures were checked on RULES_CHECKED; review them when the law changes.
 import { leaveBalance, type LeaveSettings } from './leave'
 import {
-  addDays, addMonths, between, currentPosition, currentSalary, diffDays, fmtDate, fmtMoney, hasDocument, isActive, iso, leaveDaysInRange, parts,
+  addDays, NO_DATA, addMonths, between, currentPosition, currentSalary, diffDays, fmtDate, fmtMoney, hasDocument, isActive, iso, leaveDaysInRange, parts,
   probationEnd, salaryIsStale, staffStatus, MONTHS, type LeaveRecord, type SalaryChange, type Staff, type StaffDoc,
 } from '../../supabase/functions/_shared/hr.ts'
 
@@ -93,7 +93,7 @@ export function complianceFindings({ settings, staff, changes, leave, docs, toda
     people: who(active.filter((s) => s.contract_end && !s.end_date && diffDays(today, s.contract_end) <= 60), (s) => `Ends ${fmtDate(s.contract_end)}`),
   }, 'No fixed-term contract ends in the next 60 days')
 
-  const missing = (s: Staff) => [!s.ic_no && 'IC', !s.dob && 'date of birth', !s.join_date && 'start date', pay(s) == null && 'pay', (!currentPosition(s, changes, today) || currentPosition(s, changes, today) === 'Not recorded') && 'job title'].filter(Boolean)
+  const missing = (s: Staff) => [!s.ic_no && 'IC', !s.dob && 'date of birth', !s.join_date && 'start date', pay(s) == null && 'pay', [undefined, '', NO_DATA, 'Not recorded'].includes(currentPosition(s, changes, today)) && 'job title'].filter(Boolean)
   add({
     key: 'register', level: 'check', title: 'Employee register is incomplete', law: 'Employment Act 1955, s.61', why: 'The company must keep a register of employees and hold it for at least six years. Home addresses belong in it too, but are not checked here.',
     action: 'Fill in the missing details on each profile.', people: who(active.filter((s) => missing(s).length), (s) => `Missing ${missing(s).join(', ')}`),

@@ -19,7 +19,7 @@ import { setChecklistTask, useTodos, type TodoItem } from '../lib/todos'
 import { leaveBalance } from '../lib/leave'
 import { LeaveSetupModal } from '../components/LeaveBalances'
 import {
-  staffStatus, currentPosition, currentSalary, probationEnd, serviceLabel, fmtDate, fmtMoney, addDays, addMonths, parts,
+  staffStatus, currentPosition, currentSalary, probationEnd, serviceLabel, fmtDate, NO_DATA, fmtMoney, addDays, addMonths, parts,
   nextAnniversary, between, diffDays, onboardingTasks, TRACKED_DOCS, hasDocument, offboardingTasks, DOC_TYPES, LEAVE_TYPES, 
   leaveDaysInRange, iso, dobFromIC, salaryAsOf, salaryIsStale, jobDescriptionFor, type JobDescription, type Staff, type Checklist, type StaffDoc, type LeaveRecord, type SalaryChange, type Letter,
 } from '../../supabase/functions/_shared/hr.ts'
@@ -108,10 +108,10 @@ function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => voi
         <h1>{s.full_name} <StatusBadge status={st} /></h1>
         <div className="muted">{currentPosition(s, changes, today)}{s.department ? ` · ${s.department}` : ''}{s.employment_type ? ` · ${s.employment_type}` : ''}</div>
         <div className="profile-facts">
-          <span><CalendarDays size={14} /> {s.join_date ? `Joined ${fmtDate(s.join_date)}` : 'Join date not recorded'}</span>
+          <span><CalendarDays size={14} /> {s.join_date ? `Joined ${fmtDate(s.join_date)}` : `Join date: ${NO_DATA.toLowerCase()}`}</span>
           {s.reports_to && <span><UserPlus size={14} /> Reports to {s.reports_to}</span>}
           {s.contract_end && <span><FileText size={14} /> Contract to {fmtDate(s.contract_end)}</span>}
-          <span><Clock size={14} /> {serviceLabel(s.join_date, s.end_date && s.end_date < today ? s.end_date : today)}</span>
+          {s.join_date && <span><Clock size={14} /> {serviceLabel(s.join_date, s.end_date && s.end_date < today ? s.end_date : today)}</span>}
           {s.phone && <span>📱 {s.phone}</span>}
           {s.email && <span><Mail size={14} /> {s.email}</span>}
         </div>
@@ -549,7 +549,7 @@ function Pay({ s }: { s: Staff }) {
               </tr>
             ))}
             <tr className="muted">
-              <td className="nowrap">{fmtDate(s.join_date)}</td><td>Joined</td><td>{fmtMoney(s.starting_salary)}</td><td>{s.position}</td><td>—</td><td></td><td></td>
+              <td className="nowrap">{s.join_date ? fmtDate(s.join_date) : NO_DATA}</td><td>Joined</td><td>{fmtMoney(s.starting_salary)}</td><td>{s.position}</td><td>—</td><td></td><td></td>
             </tr>
           </tbody>
         </table>

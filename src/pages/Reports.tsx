@@ -4,7 +4,7 @@ import { Download, Printer } from 'lucide-react'
 import { useData, useDownload } from '../lib/store'
 import { canPrint } from '../lib/browser'
 import { PageHead, Card, Stat, Empty, toCSV } from '../components/ui'
-import { formEReport, fmtDate, fmtMoney, parts, currentPosition, currentSalary, salaryIsStale, isActive, between, addMonths, leaveDaysInRange, LEAVE_TYPES, MONTHS, iso, monthRange, type Staff } from '../../supabase/functions/_shared/hr.ts'
+import { formEReport, fmtDate, NO_DATA, fmtMoney, parts, currentPosition, currentSalary, salaryIsStale, isActive, between, addMonths, leaveDaysInRange, LEAVE_TYPES, MONTHS, iso, monthRange, type Staff } from '../../supabase/functions/_shared/hr.ts'
 
 export default function Reports() {
   const { staff: all, changes, today, settings } = useData()
@@ -58,7 +58,7 @@ export default function Reports() {
                 <td><Link to={`/staff/${s.id}`}>{s.full_name}</Link></td>
                 <td className="nowrap">{s.ic_no || '—'}</td>
                 <td>{currentPosition(s, changes, iso(year, 12, 31))}</td>
-                <td className="nowrap">{fmtDate(kind === 'leave' ? s.end_date : s.join_date)}</td>
+                <td className="nowrap">{kind === 'leave' ? fmtDate(s.end_date) : s.join_date ? fmtDate(s.join_date) : NO_DATA}</td>
                 {kind === 'leave' && <td>{s.end_type || '—'}</td>}
               </tr>
             ))}

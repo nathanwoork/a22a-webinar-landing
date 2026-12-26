@@ -265,8 +265,11 @@ export function between(a: string, b: string) {
   return { years, months, days }
 }
 
+/** Shown, and stored as the position, where a detail is missing from the records. */
+export const NO_DATA = 'No data available'
+
 export function serviceLabel(from: string, to: string) {
-  if (!from) return 'Not recorded'
+  if (!from) return NO_DATA
   if (diffDays(from, to) < 0) return 'Not started'
   const { years, months, days } = between(from, to)
   const out: string[] = []
