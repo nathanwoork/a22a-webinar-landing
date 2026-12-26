@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft, Send, BadgeCheck, Clock, LogOut, Upload, FileText, Trash2, ExternalLink, Plus, Pencil, Undo2,
-  UserPlus, TrendingUp, Award, Mail, Printer, CheckCircle2, Circle, CalendarDays,
+  UserPlus, TrendingUp, Award, Mail, Printer, CheckCircle2, Circle, CalendarDays, ListOrdered,
 } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
 import { askConfirm } from '../components/confirm'
@@ -14,11 +14,12 @@ import { LETTER_TYPES, letterToHTML } from '../lib/templates'
 import { printLabel, usePrintLetter } from './Letters'
 import { JDBadge, JDBody, JDModal } from './JobDescriptions'
 import { ReviewRow } from './Review'
+import { journeyFor } from '../lib/journeys'
 import { TodoModal, TodoRow } from './Todo'
 import { setChecklistTask, useTodos } from '../lib/todos'
 import {
   staffStatus, currentPosition, currentSalary, probationEnd, serviceLabel, fmtDate, fmtMoney, addDays, addMonths, parts,
-  nextAnniversary, between, diffDays, ONBOARDING_TASKS, TRACKED_DOCS, hasDocument, OFFBOARDING_TASKS, DOC_TYPES, LEAVE_TYPES, statutoryLeave,
+  nextAnniversary, between, diffDays, onboardingTasks, TRACKED_DOCS, hasDocument, offboardingTasks, DOC_TYPES, LEAVE_TYPES, statutoryLeave,
   leaveDaysInRange, iso, dobFromIC, salaryAsOf, salaryIsStale, jobDescriptionFor, type JobDescription, type Staff, type Checklist, type StaffDoc, type LeaveRecord, type SalaryChange, type Letter,
 } from '../../supabase/functions/_shared/hr.ts'
 
@@ -95,8 +96,9 @@ export default function StaffProfile() {
 }
 
 function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => void }) {
-  const { changes, today } = useData()
-  const { reload } = useData()
+  const data = useData()
+  const { changes, today, reload } = data
+  const journey = journeyFor(s, data)
   const toast = useToast()
   const st = staffStatus(s, today)
   const stillHere = async () => {
@@ -118,6 +120,7 @@ function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => voi
         </div>
       </div>
       <div className="profile-actions">
+        {journey && <Link className="btn" to={`/staff/${s.id}/${journey.kind}`}><ListOrdered size={16} /> {journey.kind === 'joining' ? 'Joining' : 'Leaving'} steps ({journey.done} of {journey.total})</Link>}
         <button className="btn" onClick={() => setModal('todo')}><Plus size={16} /> Add to-do</button>
         {st === 'unclear' && <button className="btn btn-primary" onClick={stillHere}><BadgeCheck size={16} /> Still employed</button>}
         {(st === 'probation' || st === 'upcoming') && <>
@@ -245,16 +248,15 @@ function ChecklistTab({ s }: { s: Staff }) {
     ...(db.mode === 'claude' ? [] : [{ key: 'form', label: 'Employment form', ok: !!s.form_submitted_at }]),
   ]
 
-  const cp22Due = addDays(s.join_date, 30)
 
   return (
     <div className="grid-2">
       <Card title="Onboarding — my tasks">
         <ul className="checklist">
-          {ONBOARDING_TASKS.map((t) => {
+          {onboardingTasks(s).map((t) => {
             const item = s.checklist?.[t.key]
             return (
-              <ChecklistRow key={t.key} label={t.label} hint={t.key === 'cp22' ? `${t.hint} · due ${fmtDate(cp22Due)}` : t.hint} item={item}
+              <ChecklistRow key={t.key} label={t.label} hint={t.due && t.key !== 'offer_letter' ? `${t.hint} · due ${fmtDate(t.due)}` : t.hint} item={item}
                 onToggle={(d) => toggle('checklist', t.key, d)} onNote={(n) => setNote('checklist', t.key, n)} />
             )
           })}
@@ -275,8 +277,8 @@ function ChecklistTab({ s }: { s: Staff }) {
       {s.end_date && (
         <Card title={`Offboarding — last day ${fmtDate(s.end_date)}`}>
           <ul className="checklist">
-            {OFFBOARDING_TASKS.map((t) => (
-              <ChecklistRow key={t.key} label={t.label} hint={t.key === 'cp22a' ? `${t.hint} · by ${fmtDate(addDays(s.end_date!, -30))}` : t.hint} item={s.offboarding?.[t.key]}
+            {offboardingTasks(s).map((t) => (
+              <ChecklistRow key={t.key} label={t.label} hint={t.key === 'cp22a' ? `${t.hint} · by ${fmtDate(t.due)}` : t.hint} item={s.offboarding?.[t.key]}
                 onToggle={(d) => toggle('offboarding', t.key, d)} onNote={(n) => setNote('offboarding', t.key, n)} />
             ))}
           </ul>
@@ -741,19 +743,21 @@ function ExtendModal({ s, onClose }: { s: Staff; onClose: () => void }) {
   )
 }
 
-function LeavingModal({ s, onClose }: { s: Staff; onClose: () => void }) {
+/** `guided`: opened from the leaving steps, which offer the letter as a step of their own. */
+export function LeavingModal({ s, guided, onClose }: { s: Staff; guided?: boolean; onClose: () => void }) {
   const { today, reload } = useData()
   const toast = useToast()
   const nav = useNavigate()
   const [f, setF] = useState({ end_type: s.end_type || 'Resignation', resignation_date: (s.profile?.resignation_date as string) || today, end_date: s.end_date || addMonths(today, 1), end_reason: s.end_reason || '' })
-  const [letter, setLetter] = useState(!s.end_date)
+  const [letter, setLetter] = useState(!s.end_date && !guided)
   const save = async () => {
     try {
       await db.update<Staff>('staff', s.id, { status_unclear: false, end_type: f.end_type, end_date: f.end_date, end_reason: f.end_reason || null, offboarding: s.offboarding || {}, profile: { ...(s.profile || {}), resignation_date: f.resignation_date } })
       await reload()
-      toast('Leaving recorded — CP22A reminder added')
+      toast('Leaving recorded')
       onClose()
-      if (letter && f.end_type === 'Resignation') nav(`/letters?staff=${s.id}&type=resignation_acceptance&resignation_date=${f.resignation_date}&last_working_date=${f.end_date}`)
+      if (letter && f.end_type === 'Resignation') nav(`/letters?staff=${s.id}&type=resignation_acceptance&resignation_date=${f.resignation_date}&last_working_date=${f.end_date}&back=/staff/${s.id}/leaving`)
+      else if (!guided) nav(`/staff/${s.id}/leaving`)
     } catch (e) { toast((e as Error).message, 'error') }
   }
   const undo = async () => {
@@ -778,8 +782,9 @@ function LeavingModal({ s, onClose }: { s: Staff; onClose: () => void }) {
         <Field label="Last working day *"><Input type="date" required value={f.end_date} onChange={set('end_date')} /></Field>
         <Field label="Remarks" wide><Input value={f.end_reason} onChange={set('end_reason')} placeholder="e.g. Further studies" /></Field>
       </div>
-      <p className="muted small">An offboarding checklist (CP22A, final pay, property return…) will appear on the Checklist tab. CP22A reminder: {fmtDate(addDays(f.end_date, -30))}.</p>
-      {f.end_type === 'Resignation' && <label className="check"><input type="checkbox" checked={letter} onChange={(e) => setLetter(e.target.checked)} /> Prepare resignation acceptance letter next</label>}
+      <p className="muted small">An offboarding checklist (CP22A, final pay, property return…) starts once you save.{f.end_type !== 'Death' && f.end_date && ` CP22A, where required, is due by ${fmtDate(addDays(f.end_date, -30))}.`}</p>
+      {f.end_type === 'Retirement' && s.dob && between(s.dob, f.end_date || today).years < 60 && <p className="warn-note" role="status">They will be under 60 on that date. The law does not allow retiring most staff for their age before 60, unless they choose to retire early.</p>}
+      {!guided && f.end_type === 'Resignation' && <label className="check"><input type="checkbox" checked={letter} onChange={(e) => setLetter(e.target.checked)} /> Prepare resignation acceptance letter next</label>}
     </Modal>
   )
 }

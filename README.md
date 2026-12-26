@@ -13,6 +13,7 @@ One place to track every staff member, from offer letter to CP22A.
 - **Search any staff member** (press `/`) to see their full timeline: joined → confirmed → increments/promotions → letters → left.
 - **Form E report**: employees at 1 Jan, joined and left during the year, and employees at 31 Dec, with name lists, monthly headcount and a CSV export.
 - **Job descriptions**: one per role, matched to staff by title or linked on the profile. Each is marked as taken from a company file or as a draft to review.
+- **Joining & leaving**: a guided list of steps for each person, from offer letter to probation review and from last day to final pay.
 - **To-do**: your own tasks plus everything still open elsewhere (questions, onboarding steps, deadlines, payroll updates, draft job descriptions). Each links to its source, and a tick in either place shows in both.
 - **Compliance**: checks staff records against Malaysian labour, tax and safety rules, lists legal deadlines, and keeps a checklist of company duties.
 - **Good to know**: the rules in plain words, calculators for overtime, notice, leave and lay-off benefits, coming changes, and sources.

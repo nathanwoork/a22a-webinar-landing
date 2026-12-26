@@ -5,7 +5,7 @@ import { useData } from './store'
 import { db } from './db'
 import { checkedFinding, complianceFindings, deadlines, dutyState, DUTIES, findingKey, STAMP_EXEMPT, type ComplianceCheck } from './compliance'
 import {
-  addDays, diffDays, fmtDate, fmtMoney, iso, OFFBOARDING_TASKS, ONBOARDING_TASKS, parts, probationEnd, staffStatus,
+  addDays, diffDays, fmtDate, fmtMoney, iso, NOT_NEEDED, offboardingTasks, onboardingTasks, parts, probationEnd, staffStatus,
   type Checklist, type JobDescription, type ReviewItem, type SalaryChange, type Staff,
 } from '../../supabase/functions/_shared/hr.ts'
 
@@ -42,9 +42,10 @@ export interface TodoItem {
 }
 
 /** Ticks an onboarding or leaving task, and settles any question that asks about that same task. */
-export async function setChecklistTask(s: Staff, field: 'checklist' | 'offboarding', key: string, done: boolean, review: ReviewItem[], today: string) {
+export async function setChecklistTask(s: Staff, field: 'checklist' | 'offboarding', key: string, done: boolean, review: ReviewItem[], today: string, note?: string) {
   const cur: Checklist = { ...(s[field] || {}) }
-  cur[key] = { ...(cur[key] || {}), done, date: done ? today : null }
+  const old = cur[key]?.note
+  cur[key] = { ...(cur[key] || {}), done, date: done ? today : null, note: note ?? (old === NOT_NEEDED ? null : old ?? null) }
   await db.update<Staff>('staff', s.id, { [field]: cur } as Partial<Staff>)
   if (field !== 'checklist') return
   for (const r of review) if (r.staff_id === s.id && r.task === key && r.done !== done) await db.update<ReviewItem>('review_items', r.id, { done })
@@ -75,24 +76,24 @@ export function buildTodos({ staff, changes, leave, docs, jds, review, checks, t
     if (st === 'unclear') continue
     const base = { source: 'staff' as const, staff_id: s.id }
     const since = s.join_date ? diffDays(s.join_date, today) : Infinity
-    if (st !== 'left') for (const t of ONBOARDING_TASKS) {
+    if (st !== 'left') for (const t of onboardingTasks(s)) {
       const item = s.checklist?.[t.key]
       if (since > (t.key === 'cp22' && !item?.done ? 365 : 60)) continue
       const exempt = t.key === 'stamping' && s.join_date >= '2026-01-01' && s.starting_salary != null && s.starting_salary <= STAMP_EXEMPT
       if (exempt && !item?.done) continue
       covered.add(`${s.id}:${t.key}`)
       out.push({
-        ...base, id: `onb-${s.id}-${t.key}`, title: `${t.label}: ${short(s)}`, due: t.key === 'cp22' || t.key === 'stamping' ? addDays(s.join_date, 30) : null,
+        ...base, id: `onb-${s.id}-${t.key}`, title: `${t.label}: ${short(s)}`, due: t.key === 'offer_letter' ? null : t.due,
         detail: t.key === 'stamping' ? 'Due 30 days after signing. The date shown assumes it was signed on the start date.' : t.hint,
-        done: !!item?.done, done_on: item?.date, to: `/staff/${s.id}?tab=checklist`, toLabel: 'Checklist',
+        done: !!item?.done, done_on: item?.date, to: `/staff/${s.id}/joining`, toLabel: 'Joining steps',
         tick: (done) => setChecklistTask(s, 'checklist', t.key, done, review, today),
       })
     }
-    if (s.end_date && diffDays(s.end_date, today) <= 120) for (const t of OFFBOARDING_TASKS) {
+    if (s.end_date && diffDays(s.end_date, today) <= 120) for (const t of offboardingTasks(s)) {
       const item = s.offboarding?.[t.key]
       out.push({
-        ...base, id: `off-${s.id}-${t.key}`, title: `${t.label}: ${short(s)}`, detail: `Last day ${fmtDate(s.end_date)}`, due: t.key === 'cp22a' ? addDays(s.end_date, -30) : s.end_date,
-        done: !!item?.done, done_on: item?.date, to: `/staff/${s.id}?tab=checklist`, toLabel: 'Checklist',
+        ...base, id: `off-${s.id}-${t.key}`, title: `${t.label}: ${short(s)}`, detail: `Last day ${fmtDate(s.end_date)}`, due: t.due,
+        done: !!item?.done, done_on: item?.date, to: `/staff/${s.id}/leaving`, toLabel: 'Leaving steps',
         tick: (done) => setChecklistTask(s, 'offboarding', t.key, done, review, today),
       })
     }

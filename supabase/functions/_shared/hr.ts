@@ -140,21 +140,42 @@ export const LEAVE_TYPES: { key: LeaveType; label: string; short: string }[] = [
   { key: 'paternity', label: 'Paternity leave', short: 'PL' },
 ]
 
-export const ONBOARDING_TASKS: { key: string; label: string; hint?: string }[] = [
-  { key: 'offer_letter', label: 'Prepare offer letter' },
-  { key: 'stamping', label: 'Stamp employment contract', hint: 'LHDN e-Duti Setem' },
-  { key: 'handbook', label: 'Prepare & give staff handbook' },
-  { key: 'tp3', label: 'Staff filled in Form TP3', hint: 'Previous employment income this year' },
-  { key: 'cp22', label: 'Submit CP22 to LHDN', hint: 'Within 30 days of joining' },
-]
+export interface StaffTask { key: string; label: string; hint?: string; due?: string }
 
-export const OFFBOARDING_TASKS: { key: string; label: string; hint?: string }[] = [
-  { key: 'cp22a', label: 'Submit CP22A to LHDN', hint: 'At least 30 days before last day, where required' },
-  { key: 'acceptance_letter', label: 'Issue resignation acceptance / release letter' },
-  { key: 'final_pay', label: 'Process final salary & leave encashment' },
-  { key: 'property', label: 'Company property returned' },
-  { key: 'access', label: 'Remove system & email access' },
-]
+/** Joining tasks that apply to this person, in the order they are done. */
+export function onboardingTasks(s: Staff): StaffTask[] {
+  const month = s.join_date ? addDays(s.join_date, 30) : undefined
+  const onSite = /site|foreman|project manager|m ?& ?e supervisor/i.test(`${s.current_title || s.position} ${s.department || ''}`)
+  return [
+    { key: 'offer_letter', label: 'Prepare offer letter', due: s.join_date || undefined },
+    { key: 'handbook', label: 'Give staff handbook and get it signed' },
+    { key: 'tp3', label: 'Get Form TP3', hint: 'Previous employment income this year' },
+    ...(onSite ? [{ key: 'cidb', label: 'Check CIDB card', hint: 'Needed before working on a construction site' }] : []),
+    { key: 'stamping', label: 'Stamp employment contract', hint: 'LHDN e-Duti Setem, within 30 days of signing', due: month },
+    { key: 'cp22', label: 'Submit CP22 to LHDN', hint: 'Within 30 days of joining', due: month },
+    { key: 'epf_socso', label: 'Register with EPF, SOCSO and EIS', hint: 'SOCSO within 30 days of joining, EPF before the first contribution', due: month },
+  ]
+}
+
+/** Leaving tasks that apply, given how the person is leaving. */
+export function offboardingTasks(s: Staff): StaffTask[] {
+  const end = s.end_date || undefined, death = s.end_type === 'Death', sacked = s.end_type === 'Termination'
+  return [
+    ...(sacked ? [{ key: 'fair_process', label: 'Check the dismissal was handled fairly', hint: 'Show cause letter, hearing and notes on file', due: end }] : []),
+    ...(death ? [] : [{ key: 'acceptance_letter', label: s.end_type && s.end_type !== 'Resignation' ? 'Give the leaving terms in writing' : 'Issue resignation acceptance / release letter' }]),
+    { key: 'cp22a', label: 'Submit CP22A to LHDN', hint: death ? 'Within 30 days of being told of the death' : 'At least 30 days before last day, where required', due: end && addDays(end, death ? 30 : -30) },
+    ...(death ? [] : [{ key: 'handover', label: 'Hand over work', due: end }]),
+    { key: 'property', label: 'Company property returned', due: end },
+    { key: 'access', label: 'Remove system & email access', due: end },
+    { key: 'final_pay', label: 'Process final salary & leave encashment', due: end },
+    ...(sacked ? [{ key: 'benefit', label: 'Pay any lay-off benefit', hint: 'Within 7 days of the last day', due: end && addDays(end, 7) }] : []),
+    { key: 'contributions', label: 'Stop EPF, SOCSO and EIS after the final pay' },
+    ...(death ? [] : [{ key: 'service_letter', label: 'Give a certificate of service' }]),
+  ]
+}
+
+/** Note saved on a task that was ticked because it does not apply. */
+export const NOT_NEEDED = 'Not needed'
 
 export const DOC_TYPES: { key: string; label: string; required?: boolean }[] = [
   { key: 'ic', label: 'IC (front & back)', required: true },
@@ -367,7 +388,7 @@ export const TRACKED_DOCS: { key: string; label: string; task?: string }[] = [
 ]
 
 export function hasDocument(s: Staff, key: string, docs: StaffDoc[]) {
-  const task = TRACKED_DOCS.find((d) => d.key === key)?.task
+  const task = TRACKED_DOCS.find((d) => d.key === key)?.task || key
   return !!s.folder?.files.some((f) => f.kind === key)
     || !!(task && s.checklist?.[task]?.done)
     || docs.some((d) => d.staff_id === s.id && (d.doc_type === key || (key === 'offer' && d.doc_type === 'contract')))
@@ -535,7 +556,7 @@ export function computeReminders(
     }
 
     // Other onboarding tasks still open
-    const openTasks = ONBOARDING_TASKS.filter((t) => t.key !== 'cp22' && !cl[t.key]?.done)
+    const openTasks = onboardingTasks(s).filter((t) => t.key !== 'cp22' && !cl[t.key]?.done)
     if (openTasks.length && s.join_date && diffDays(s.join_date, today) <= 60) {
       out.push({ ...base, id: `onb-${s.id}`, kind: 'onboarding', date: s.join_date < today ? today : s.join_date, title: `${name}: ${openTasks.length} onboarding task${openTasks.length > 1 ? 's' : ''} open`, detail: openTasks.map((t) => t.label).join(', ') })
     }

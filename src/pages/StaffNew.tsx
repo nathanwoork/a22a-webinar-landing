@@ -44,7 +44,7 @@ export default function StaffNew() {
       const s = await db.insert<Staff>('staff', row)
       await reload()
       toast('Staff profile created')
-      nav(`/staff/${s.id}${sendForm ? '?share=1' : ''}`)
+      nav(sendForm ? `/staff/${s.id}?share=1` : `/staff/${s.id}/joining`)
     } catch (err) {
       toast((err as Error).message, 'error')
     } finally {
@@ -54,7 +54,7 @@ export default function StaffNew() {
 
   return (
     <>
-      <PageHead title="Add new staff" sub={db.mode === 'claude' ? 'Create the profile, then fill in the rest on the Details tab.' : 'Create the profile now. The new hire can fill in the rest through the employment form link.'} />
+      <PageHead title="Add new staff" sub={db.mode === 'claude' ? 'Create the record first. The joining steps open next, with the letters and forms in order.' : 'Create the profile now. The new hire can fill in the rest through the employment form link.'} />
       <form onSubmit={save}>
         <Card title="Basic details">
           <div className="form-grid">

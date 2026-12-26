@@ -24,6 +24,7 @@ import Review from './pages/Review'
 import Compliance from './pages/Compliance'
 import Guide from './pages/Guide'
 import Todo from './pages/Todo'
+import { JourneyPage, Journeys } from './pages/Journey'
 import { ConfirmHost } from './components/confirm'
 import PublicForm from './pages/PublicForm'
 
@@ -52,6 +53,9 @@ function Admin() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/staff" element={<StaffList />} />
             <Route path="/staff/new" element={<StaffNew />} />
+            <Route path="/staff/:id/joining" element={<JourneyPage kind="joining" />} />
+            <Route path="/staff/:id/leaving" element={<JourneyPage kind="leaving" />} />
+            <Route path="/moves" element={<Journeys />} />
             <Route path="/staff/:id" element={<StaffProfile />} />
             <Route path="/roles" element={<JobDescriptions />} />
             <Route path="/org" element={<Org />} />

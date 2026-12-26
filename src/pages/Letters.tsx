@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Printer, Save, FileText, Wand2 } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
 import { canPrint, saveFile } from '../lib/browser'
@@ -91,11 +91,21 @@ const WHEN: Record<string, string> = {
   service: 'For someone leaving, or on request.',
 }
 
+/** Joining or leaving step that a saved letter completes. */
+const LETTER_STEP: Record<string, ['checklist' | 'offboarding', string] | undefined> = {
+  offer: ['checklist', 'offer_letter'],
+  resignation_acceptance: ['offboarding', 'acceptance_letter'],
+  service: ['offboarding', 'service_letter'],
+}
+
 function Letters() {
   const { staff, templates, settings, changes, letters, today, reload } = useData()
   const toast = useToast()
   const printLetter = usePrintLetter()
   const [params] = useSearchParams()
+  const nav = useNavigate()
+  // Set by the joining and leaving steps, to return there once the letter is saved.
+  const back = /^\/staff\/[\w-]+\/(joining|leaving)$/.test(params.get('back') || '') ? params.get('back')! : ''
   const [sid, setSid] = useState(params.get('staff') || '')
   const [type, setType] = useState(params.get('type') || '')
   const [extra, setExtra] = useState<Record<string, string>>({})
@@ -111,7 +121,7 @@ function Letters() {
   useEffect(() => {
     const v: Record<string, string> = {}
     params.forEach((val, k) => {
-      if (['staff', 'type'].includes(k) || !val) return
+      if (['staff', 'type', 'back'].includes(k) || !val) return
       v[k] = /salary/.test(k) ? fmtMoney(Number(val)) : val // dates stay ISO (formatted when filled)
     })
     setExtra(v)
@@ -132,13 +142,13 @@ function Letters() {
     if (!s || !tpl) return
     try {
       await db.insert<Letter>('letters', { staff_id: s.id, letter_type: tpl.letter_type, title: tpl.name, content: text, issued_date: issued })
-      if (tpl.letter_type === 'offer') {
-        await db.update<Staff>('staff', s.id, { checklist: { ...(s.checklist || {}), offer_letter: { done: true, date: issued } } })
-      }
+      const step = LETTER_STEP[tpl.letter_type]
+      if (step) await db.update<Staff>('staff', s.id, { [step[0]]: { ...(s[step[0]] || {}), [step[1]]: { done: true, date: issued } } })
       await reload()
       toast('Letter saved to staff profile')
       if (print) await printLetter(text, settings, `${tpl.name} ${s.full_name}`)
       setText('')
+      if (back) nav(back)
     } catch (e) { toast((e as Error).message, 'error') }
   }
 
@@ -149,6 +159,7 @@ function Letters() {
 
   return (
     <>
+      {back && <Link className="link back" to={back}>← Back to the {back.endsWith('leaving') ? 'leaving' : 'joining'} steps</Link>}
       <PageHead title="Letters" sub="Offer, confirmation, show cause, warning, increment, promotion and more. Edit wording in Settings → Letter templates." />
       <div className="letter-layout">
         <Card title="1 · Choose">

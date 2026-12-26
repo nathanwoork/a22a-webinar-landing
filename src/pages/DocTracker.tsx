@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { useData, useDownload } from '../lib/store'
 import { Card, PageHead, toCSV } from '../components/ui'
-import { hasDocument, staffStatus, TRACKED_DOCS } from '../../supabase/functions/_shared/hr.ts'
+import { hasDocument, NOT_NEEDED, staffStatus, TRACKED_DOCS } from '../../supabase/functions/_shared/hr.ts'
 
 export default function DocTracker() {
   const { staff, docs, today } = useData()
@@ -36,7 +36,7 @@ export default function DocTracker() {
             <tbody>{rows.map(({ s, has }) => (
               <tr key={s.id}>
                 <td><Link to={`/staff/${s.id}?tab=documents`}><strong>{s.full_name}</strong></Link><div className="muted small">{s.department}</div></td>
-                {TRACKED_DOCS.map((d) => <td key={d.key} className="c">{has[d.key] ? <span className="doc-yes" title="On file">✓</span> : <span className="doc-no small">Missing</span>}</td>)}
+                {TRACKED_DOCS.map((d) => <td key={d.key} className="c">{s.checklist?.[d.task || d.key]?.note === NOT_NEEDED ? <span className="doc-no small">Not needed</span> : has[d.key] ? <span className="doc-yes" title="On file">✓</span> : <span className="doc-no small">Missing</span>}</td>)}
               </tr>
             ))}</tbody>
           </table>

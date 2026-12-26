@@ -111,3 +111,22 @@ h1{font-size:26px;font-weight:600;letter-spacing:-.01em}
 .stat-link{color:inherit;text-decoration:none}
 .stat-link:hover{text-decoration:none;border-color:var(--ink)}
 @media(max-width:620px){.start-task span{display:none}.start-task{padding-inline:11px}}
+/* Joining and leaving steps */
+.steps-head{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;justify-content:space-between}
+.steps-bar{height:10px;border-radius:99px;background:var(--grey-soft);overflow:hidden;margin:10px 0 4px}
+.steps-bar span{display:block;height:100%;background:var(--yellow);box-shadow:inset 0 0 0 1.5px var(--ink);border-radius:99px}
+.steps-list{list-style:none;margin:0;padding:0}
+.step{display:flex;gap:12px;align-items:flex-start;padding:14px 10px;border-top:1px solid var(--line-2)}
+.step:first-child{border-top:0}
+.step.next{background:var(--accent-soft);border-radius:10px;border-top-color:transparent}
+.step.locked{opacity:.55}
+.step h3{margin:0;font-size:15px;font-weight:600}
+.step.done h3{color:var(--muted);font-weight:500}
+.step p{margin:4px 0 0;max-width:72ch}
+.step>input[type=checkbox]{width:18px;height:18px;margin:2px 0 0;accent-color:var(--ink);flex-shrink:0}
+.step-auto{width:18px;flex-shrink:0;display:grid;place-items:center;margin-top:1px}
+.step-actions,.step-parts{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:10px}
+.journeys li{align-items:center;padding-block:12px}
+.journeys .steps-bar{height:7px;max-width:420px;margin:8px 0 4px}
+.btn-quiet{background:transparent;border-style:dashed}
+.step.next h3 .badge{background:var(--ink);color:#fff}

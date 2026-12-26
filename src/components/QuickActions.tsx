@@ -19,21 +19,21 @@ interface Action {
 const onProbation = (st: StaffStatus) => st === 'probation' || st === 'upcoming'
 
 const ACTIONS: Action[] = [
-  { key: 'join', icon: UserPlus, label: 'Someone is joining', hint: 'Creates their record and joining checklist', to: () => '/staff/new' },
+  { key: 'join', icon: UserPlus, label: 'Someone is joining', hint: 'Creates their record, then guides you through each step', to: () => '/staff/new' },
   { key: 'leave', icon: CalendarDays, label: 'Someone is on leave or MC', hint: 'Records the days and warns if they go over', to: () => '/leave?add=1' },
   { key: 'pay', icon: TrendingUp, label: 'Someone gets a raise or promotion', hint: 'Records the new pay, then prepares the letter', to: () => '/salary?add=1' },
   { key: 'confirm', icon: BadgeCheck, label: 'Someone passed probation', hint: 'Confirms them, then prepares the letter', to: (id) => `/staff/${id}?do=confirm`, who: onProbation },
   { key: 'extend', icon: Clock, label: 'Someone needs a longer probation', hint: 'Moves the end date, then prepares the letter', to: (id) => `/staff/${id}?do=extend`, who: onProbation },
-  { key: 'leaving', icon: LogOut, label: 'Someone is leaving', hint: 'Records the last day and starts the leaving checklist', to: (id) => `/staff/${id}?do=leaving`, who: (st, s) => st !== 'left' && !s.end_date },
+  { key: 'leaving', icon: LogOut, label: 'Someone is leaving', hint: 'Guides you from the last day to the final pay', to: (id) => `/staff/${id}/leaving`, who: (st, s) => st !== 'left' && !s.end_date },
   { key: 'conduct', icon: AlertTriangle, label: 'There is a conduct problem', hint: 'Starts a show cause letter, the first step before a warning', to: (id) => `/letters?staff=${id}&type=show_cause`, who: (st) => st !== 'left' },
   { key: 'letter', icon: FileText, label: 'I need another letter', hint: 'Offer, warning, certificate of service and more', to: () => '/letters' },
   { key: 'todo', icon: SquareCheckBig, label: 'Remind me about something', hint: 'Adds your own to-do, with a date if you like', to: () => '/todo?add=1' },
 ]
 
-export default function QuickActions({ onClose }: { onClose: () => void }) {
+export default function QuickActions({ first, onClose }: { first?: string; onClose: () => void }) {
   const { staff, changes, today } = useData()
   const nav = useNavigate()
-  const [picked, setPicked] = useState<Action | null>(null)
+  const [picked, setPicked] = useState<Action | null>(ACTIONS.find((a) => a.key === first) || null)
   const [q, setQ] = useState('')
   const go = (to: string) => { onClose(); nav(to) }
   const people = picked?.who
