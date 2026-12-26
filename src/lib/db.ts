@@ -21,6 +21,12 @@ export interface Settings {
   six_day_departments: string
   /** One "YYYY-MM-DD name" per line. */
   holidays: string
+  /** First year with all leave recorded here. Balances for earlier years need the days taken typed in. */
+  leave_start_year: number
+  /** Unused annual leave: usable for one more year, until 31 March, or not at all. */
+  leave_carry: 'year' | 'march' | 'none'
+  /** Emergency leave comes out of the annual leave balance. */
+  emergency_uses_annual: boolean
   calendar_token?: string
 }
 
@@ -37,6 +43,9 @@ export const DEFAULT_SETTINGS: Settings = {
   work_week: '5',
   six_day_departments: '',
   holidays: DEFAULT_HOLIDAYS,
+  leave_start_year: 2027,
+  leave_carry: 'year',
+  emergency_uses_annual: false,
 }
 
 export interface LetterTemplate { id: string; letter_type: string; name: string; body: string }
@@ -278,7 +287,7 @@ function demoDB(): DB {
       save(s)
     },
     async getSettings() {
-      return { ...DEFAULT_SETTINGS, ...((load().__settings as object) || {}) }
+      return { ...DEFAULT_SETTINGS, leave_start_year: new Date().getFullYear(), ...((load().__settings as object) || {}) }
     },
     async saveSettings(v) {
       const s = load()
@@ -313,7 +322,7 @@ function demoDB(): DB {
       const s = load()
       const st = rows(s, 'staff').find((r) => r.form_token === token)
       if (!st) return null
-      const set = { ...DEFAULT_SETTINGS, ...((s.__settings as object) || {}) }
+      const set = { ...DEFAULT_SETTINGS, leave_start_year: new Date().getFullYear(), ...((s.__settings as object) || {}) }
       return { full_name: st.full_name as string, position: st.position as string, join_date: st.join_date as string, company_name: set.company_name, submitted: !!st.form_submitted_at }
     },
     async submitPublicForm(token, data, list) {

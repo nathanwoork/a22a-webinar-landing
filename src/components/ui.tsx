@@ -1,6 +1,6 @@
-import { useEffect, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { Link } from 'react-router-dom'
-import { X } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import { STATUS_LABEL, type StaffStatus } from '../../supabase/functions/_shared/hr.ts'
 
 export function Card({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
@@ -120,4 +120,24 @@ export function toCSV(rows: (string | number | null | undefined)[][]) {
     const v = c === null || c === undefined ? '' : String(c)
     return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v
   }).join(',')).join('\n')
+}
+
+/** A button that opens a short list of actions. */
+export function Menu({ label, items }: { label: ReactNode; items: { label: string; icon?: ReactNode; onClick: () => void }[] }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  return (
+    <div className="menu" ref={box}>
+      <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>{label} <ChevronDown size={16} /></button>
+      {open && <ul className="menu-list">{items.map((i) => <li key={i.label}><button onClick={() => { setOpen(false); i.onClick() }}>{i.icon} {i.label}</button></li>)}</ul>}
+    </div>
+  )
 }

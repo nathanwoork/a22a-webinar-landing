@@ -1,12 +1,13 @@
 // The guided joining and leaving steps. Ticks are kept in the staff checklist, so the to-do list and profile show the same.
 import type { useData } from './store'
-import { layoffBenefit, proratedLeave, STAMP_EXEMPT } from './compliance'
+import { layoffBenefit, STAMP_EXEMPT } from './compliance'
+import { leaveBalance } from './leave'
 import {
-  between, currentSalary, diffDays, fmtDate, fmtMoney, hasDocument, iso, leaveDaysInRange, NOT_NEEDED, offboardingTasks, onboardingTasks, parts,
-  probationEnd, staffStatus, statutoryLeave, type Staff,
+  between, currentSalary, diffDays, fmtDate, fmtMoney, hasDocument, NOT_NEEDED, offboardingTasks, onboardingTasks, parts,
+  probationEnd, staffStatus, type Staff,
 } from '../../supabase/functions/_shared/hr.ts'
 
-type Data = Pick<ReturnType<typeof useData>, 'changes' | 'leave' | 'docs' | 'today'>
+type Data = Pick<ReturnType<typeof useData>, 'changes' | 'leave' | 'docs' | 'today' | 'settings'>
 export type JourneyKind = 'joining' | 'leaving'
 
 export interface StepAction { label: string; to?: string; href?: string; form?: 'leaving' }
@@ -61,17 +62,12 @@ export function joiningSteps(s: Staff, { changes, docs, today }: Data): Step[] {
 }
 
 /** What is owed for the last year of service, from the leave recorded here. */
-export function finalPay(s: Staff, { changes, leave }: Data) {
+export function finalPay(s: Staff, { changes, leave, settings }: Data) {
   if (!s.end_date || !s.join_date || s.end_date < s.join_date) return null
-  const y = parts(s.end_date).y, from = s.join_date > iso(y, 1, 1) ? s.join_date : iso(y, 1, 1)
-  const span = between(from, iso(y, parts(s.end_date).m, parts(s.end_date).d))
-  const months = Math.min(12, span.years * 12 + span.months + (span.days >= 30 || (parts(s.end_date).m === 12 && parts(s.end_date).d === 31) ? 1 : 0))
-  const yearly = s.annual_leave_override ?? statutoryLeave(between(s.join_date, s.end_date).years).annual
-  const earned = proratedLeave(yearly, months)
-  const taken = Math.round(leave.filter((l) => l.staff_id === s.id && l.leave_type === 'annual').reduce((n, l) => n + leaveDaysInRange(l, iso(y, 1, 1), s.end_date!), 0) * 10) / 10
+  const b = leaveBalance(s, leave, settings, parts(s.end_date).y, s.end_date)
   const pay = currentSalary(s, changes, s.end_date)
-  const left = Math.max(0, Math.round((earned - taken) * 10) / 10)
-  return { months, earned, taken, left, amount: pay == null ? null : Math.round((pay / 26) * left * 100) / 100 }
+  const left = Math.max(0, b.left)
+  return { ...b, left, amount: pay == null ? null : Math.round((pay / 26) * left * 100) / 100 }
 }
 
 export function leavingSteps(s: Staff, data: Data): Step[] {
@@ -104,7 +100,7 @@ export function leavingSteps(s: Staff, data: Data): Step[] {
     ...tick('access', death ? 'After' : 'On the last day', 'Email, shared folders, attendance app, bank and supplier accounts.', { title: 'Remove system and email access' }),
     ...tick('final_pay', death ? 'After' : 'On the last day', [
       'Salary to the last day, unused annual leave, overtime and claims, less any notice owed.',
-      owed ? `Estimate for this year: annual leave earned ${owed.earned}, recorded as taken ${owed.taken}, days left ${owed.left}${owed.amount != null ? `, about ${fmtMoney(owed.amount)}` : ''}. It counts only leave recorded here.` : '',
+      owed ? `Estimate for this year: annual leave earned ${owed.entitled}, ${owed.carried ? `carried over ${owed.carried}, ` : ''}taken ${owed.taken}, days left ${owed.left}${owed.amount != null ? `, about ${fmtMoney(owed.amount)}` : ''}. ${owed.tracked ? 'It counts only leave recorded here.' : 'No leave has been entered for that year, so take off any days already used.'}` : '',
       'Give them their EA form too, or by the end of February.',
     ].filter(Boolean).join(' '), { title: 'Work out the final pay', actions: [{ label: 'See their leave', to: `${me}?tab=leave` }] }),
     ...tick('benefit', 'After', benefit?.rate

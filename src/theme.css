@@ -130,3 +130,28 @@ h1{font-size:26px;font-weight:600;letter-spacing:-.01em}
 .journeys .steps-bar{height:7px;max-width:420px;margin:8px 0 4px}
 .btn-quiet{background:transparent;border-style:dashed}
 .step.next h3 .badge{background:var(--ink);color:#fff}
+/* Leave balances */
+.leave-filter{margin-bottom:10px;flex-wrap:wrap}
+.leave-filter .input{width:auto;min-width:180px}
+.leave-now{margin:0;padding:8px 12px;background:var(--grey-soft);border-radius:8px}
+.num-in{width:84px;text-align:right;margin-left:auto}
+/* To-do */
+.todo-answer{margin-top:6px;max-width:520px}
+.todo-find{max-width:320px;margin-bottom:14px}
+/* Profiles */
+.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.stack>.card{margin:0}
+.menu{position:relative}
+.menu-list{position:absolute;right:0;top:calc(100% + 6px);z-index:30;list-style:none;margin:0;padding:6px;min-width:250px;background:#fff;border:1px solid var(--line-2);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.14)}
+.menu-list button{display:flex;gap:10px;align-items:center;width:100%;padding:10px 12px;border:0;background:none;border-radius:8px;font:inherit;text-align:left;cursor:pointer}
+.menu-list button:hover,.menu-list button:focus-visible{background:var(--accent-soft)}
+@media(max-width:700px){.menu-list{right:auto;left:0}}
+.input.todo-answer,.input.todo-find{width:100%}
+.modal-back{grid-template-columns:minmax(0,1fr)}
+.modal form,.modal .table-wrap{min-width:0;max-width:100%}
+@media(max-width:700px){
+.profile-actions{width:100%}
+.profile-head{align-items:flex-start}
+.modal .table th,.modal .table td{padding-inline:6px}
+.num-in{width:62px}
+}

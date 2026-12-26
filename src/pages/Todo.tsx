@@ -5,7 +5,7 @@ import { useData, useToast } from '../lib/store'
 import { db } from '../lib/db'
 import { SOURCE_LABEL, useTodos, type OwnTodo, type TodoItem, type TodoSource } from '../lib/todos'
 import { Card, Empty, Field, Input, Modal, PageHead, Select, Tabs, Textarea } from '../components/ui'
-import { diffDays, fmtDate } from '../../supabase/functions/_shared/hr.ts'
+import { diffDays, fmtDate, type ReviewItem } from '../../supabase/functions/_shared/hr.ts'
 
 /** Only web addresses are kept, so a saved link can never run code. */
 const webLink = (v: string) => {
@@ -22,11 +22,21 @@ export function TodoRow({ t, onProfile }: { t: TodoItem; onProfile?: boolean }) 
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [edit, setEdit] = useState(false)
+  const [answer, setAnswer] = useState(t.ask?.answer || '')
   const person = !onProfile && staff.find((s) => s.id === t.staff_id)
+  const named = !!person && !t.title.includes(person.preferred_name || person.full_name)
   const days = t.due ? diffDays(today, t.due) : null
   const tick = async (done: boolean) => {
     setBusy(true)
-    try { await t.tick!(done); await reload() } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(false) }
+    try {
+      if (t.ask) await db.update<ReviewItem>('review_items', t.ask.id, { done, answer: answer.trim() || null })
+      else await t.tick!(done)
+      await reload()
+    } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(false) }
+  }
+  const keepAnswer = async () => {
+    if (!t.ask || answer.trim() === (t.ask.answer || '')) return
+    try { await db.update<ReviewItem>('review_items', t.ask.id, { answer: answer.trim() || null }); await reload() } catch (e) { toast((e as Error).message, 'error') }
   }
   const url = t.own?.url ? webLink(t.own.url) : null
   return (
@@ -37,10 +47,11 @@ export function TodoRow({ t, onProfile }: { t: TodoItem; onProfile?: boolean }) 
       <div className="grow">
         <div className="rq">{t.title}</div>
         {t.detail && <div className="muted small pre">{t.detail}</div>}
+        {t.ask && !t.done && <Input className="input input-sm todo-answer" placeholder="Type the answer, then tick it off" aria-label={`Answer: ${t.title}`} value={answer} onChange={(e) => setAnswer(e.target.value)} onBlur={keepAnswer} />}
         <div className="todo-links small">
           <span className="muted">{SOURCE_LABEL[t.source]}</span>
-          {person && !t.title.includes(person.preferred_name || person.full_name) && <Link to={`/staff/${person.id}`}>{person.full_name}</Link>}
-          {t.to && !(onProfile && t.to === `/staff/${t.staff_id}`) && !(t.own && person) && <Link to={t.to}>{t.toLabel}</Link>}
+          {named && <Link to={`/staff/${t.staff_id}`}>{person ? person.full_name : ''}</Link>}
+          {t.to && !(onProfile && t.to === `/staff/${t.staff_id}`) && !(named && t.to === `/staff/${t.staff_id}`) && <Link to={t.to}>{t.toLabel}</Link>}
           {url && <a href={url} target="_blank" rel="noreferrer">{new URL(url).hostname.replace(/^www\./, '')} <ArrowUpRight size={13} /></a>}
           {t.own && <button className="link small" onClick={() => setEdit(true)}><Pencil size={12} /> Edit</button>}
         </div>
@@ -102,6 +113,9 @@ function Group({ title, list }: { title: string; list: TodoItem[] }) {
 export default function Todo() {
   const { items, today } = useTodos()
   const [params, setParams] = useSearchParams()
+  const { staff } = useData()
+  const names = new Map(staff.map((s) => [s.id, s.full_name]))
+  const [find, setFind] = useState('')
   const [add, setAdd] = useState(false)
   const show = (params.get('show') || 'all') as TodoSource | 'all'
   const view = params.get('view') === 'done' ? 'done' : 'open'
@@ -110,14 +124,17 @@ export default function Todo() {
 
   const open = items.filter((t) => !t.done), done = items.filter((t) => t.done)
   const pool = view === 'open' ? open : done
-  const list = pool.filter((t) => show === 'all' || t.source === show)
+  const q = find.trim().toLowerCase()
+  const list = pool.filter((t) => (show === 'all' || t.source === show) && (!q || `${t.title} ${t.detail || ''} ${names.get(t.staff_id || '') || ''}`.toLowerCase().includes(q)))
+  // Questions read best person by person, starting with people who may have left.
+  const people = staff.filter((s) => list.some((t) => t.staff_id === s.id)).sort((a, b) => Number(!!b.status_unclear) - Number(!!a.status_unclear) || a.full_name.localeCompare(b.full_name))
   const days = (t: TodoItem) => (t.due ? diffDays(today, t.due) : null)
   const within = (a: number, b: number) => list.filter((t) => { const d = days(t); return d !== null && d >= a && d <= b })
   const undated = list.filter((t) => !t.due)
 
   return (
     <>
-      <PageHead title="To-do" sub="Everything still open, in one list. Items are linked to their record, so ticking one here also updates it there."
+      <PageHead title="To-do" sub="Everything still open, in one list: tasks, legal dates and details to confirm. A tick here also updates the record it belongs to."
         actions={<button className="btn btn-primary" onClick={() => setAdd(true)}><Plus size={16} /> Add to-do</button>} />
       <Tabs value={view} onChange={(v) => go({ view: v })} tabs={[{ key: 'open', label: `Open (${open.length})` }, { key: 'done', label: `Done (${done.length})` }]} />
       <div className="tab-body">
@@ -128,8 +145,12 @@ export default function Todo() {
             </button>
           ))}
         </div>
-        {!list.length && <Card><Empty icon={<CheckCircle2 size={28} />} title={view === 'open' ? 'Nothing open here' : 'Nothing ticked yet'}>{show === 'own' && view === 'open' && 'Add a to-do and it will show here.'}</Empty></Card>}
-        {view === 'done' ? <Group key={show} title="Done" list={[...list].sort((a, b) => (b.done_on || '').localeCompare(a.done_on || ''))} /> : <div key={show}>
+        <Input className="input input-sm todo-find" type="search" placeholder="Find a person or task in this list" aria-label="Find in this list" value={find} onChange={(e) => setFind(e.target.value)} />
+        {!list.length && <Card><Empty icon={<CheckCircle2 size={28} />} title={q ? 'No match' : view === 'open' ? 'Nothing open here' : 'Nothing ticked yet'}>{show === 'own' && view === 'open' && 'Add a to-do and it will show here.'}</Empty></Card>}
+        {view === 'done' ? <Group key={show} title="Done" list={[...list].sort((a, b) => (b.done_on || '').localeCompare(a.done_on || ''))} /> : show === 'question' ? <div>
+          <Group title="Whole company" list={list.filter((t) => !t.staff_id)} />
+          {people.map((s) => <Group key={s.id} title={s.full_name} list={list.filter((t) => t.staff_id === s.id)} />)}
+        </div> : <div key={show}>
           <Group title="Date passed" list={within(-99999, -1)} />
           <Group title="Next 7 days" list={within(0, 7)} />
           <Group title="Later" list={within(8, 99999)} />

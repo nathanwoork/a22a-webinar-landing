@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import './styles.css'
 import './theme.css'
@@ -20,7 +20,6 @@ import SettingsPage from './pages/Settings'
 import JobDescriptions from './pages/JobDescriptions'
 import Org from './pages/Org'
 import DocTracker from './pages/DocTracker'
-import Review from './pages/Review'
 import Compliance from './pages/Compliance'
 import Guide from './pages/Guide'
 import Todo from './pages/Todo'
@@ -60,7 +59,7 @@ function Admin() {
             <Route path="/roles" element={<JobDescriptions />} />
             <Route path="/org" element={<Org />} />
             <Route path="/documents" element={<DocTracker />} />
-            <Route path="/review" element={<Review />} />
+            <Route path="/review" element={<Navigate to="/todo?show=question" replace />} />
             <Route path="/todo" element={<Todo />} />
             <Route path="/compliance" element={<Compliance />} />
             <Route path="/guide" element={<Guide />} />

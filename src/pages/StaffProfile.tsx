@@ -7,30 +7,33 @@ import {
 import { useData, useToast } from '../lib/store'
 import { askConfirm } from '../components/confirm'
 import { db } from '../lib/db'
-import { Card, Avatar, StatusBadge, Tabs, Modal, Field, Input, Select, Textarea, Empty, Badge } from '../components/ui'
+import { Card, Avatar, StatusBadge, Tabs, Modal, Field, Input, Select, Textarea, Empty, Badge, Menu, Stat } from '../components/ui'
 import { SalaryChangeModal, LeaveModal, UploadDocModal, ShareFormModal } from '../components/Modals'
 import { ALL_FORM_FIELDS, FORM_SECTIONS } from '../lib/formFields'
 import { LETTER_TYPES, letterToHTML } from '../lib/templates'
 import { printLabel, usePrintLetter } from './Letters'
 import { JDBadge, JDBody, JDModal } from './JobDescriptions'
-import { ReviewRow } from './Review'
 import { journeyFor } from '../lib/journeys'
 import { TodoModal, TodoRow } from './Todo'
-import { setChecklistTask, useTodos } from '../lib/todos'
+import { setChecklistTask, useTodos, type TodoItem } from '../lib/todos'
+import { leaveBalance } from '../lib/leave'
+import { LeaveSetupModal } from '../components/LeaveBalances'
 import {
   staffStatus, currentPosition, currentSalary, probationEnd, serviceLabel, fmtDate, fmtMoney, addDays, addMonths, parts,
-  nextAnniversary, between, diffDays, onboardingTasks, TRACKED_DOCS, hasDocument, offboardingTasks, DOC_TYPES, LEAVE_TYPES, statutoryLeave,
+  nextAnniversary, between, diffDays, onboardingTasks, TRACKED_DOCS, hasDocument, offboardingTasks, DOC_TYPES, LEAVE_TYPES, 
   leaveDaysInRange, iso, dobFromIC, salaryAsOf, salaryIsStale, jobDescriptionFor, type JobDescription, type Staff, type Checklist, type StaffDoc, type LeaveRecord, type SalaryChange, type Letter,
 } from '../../supabase/functions/_shared/hr.ts'
 
-type Tab = 'summary' | 'job' | 'checklist' | 'details' | 'documents' | 'pay' | 'letters' | 'leave'
+type Tab = 'overview' | 'work' | 'leave' | 'papers' | 'details'
+/** Names used in links, including ones from before the tabs were merged. */
+const TAB: Record<string, Tab> = { overview: 'overview', summary: 'overview', work: 'work', pay: 'work', job: 'work', letters: 'work', leave: 'leave', papers: 'papers', documents: 'papers', checklist: 'papers', details: 'details' }
 
 export default function StaffProfile() {
   const { id } = useParams()
-  const { staff, review, today } = useData()
+  const { staff } = useData()
   const { items } = useTodos()
   const [params, setParams] = useSearchParams()
-  const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'summary')
+  const [tab, setTab] = useState<Tab>(TAB[params.get('tab') || ''] || 'overview')
   const [modal, setModal] = useState<string | null>(params.get('share') ? 'share' : null)
   const nav = useNavigate()
   const s = staff.find((x) => x.id === id)
@@ -46,46 +49,38 @@ export default function StaffProfile() {
 
   // Links that point at another tab of the profile already on screen.
   const asked = params.get('tab')
-  useEffect(() => { if (asked) setTab(asked as Tab) }, [asked, id])
+  useEffect(() => { if (asked) setTab(TAB[asked] || 'overview') }, [asked, id])
 
   useEffect(() => { if (params.get('share')) { params.delete('share'); setParams(params, { replace: true }) } }, []) // eslint-disable-line
 
   if (!s) return <Empty title="Staff not found"><Link to="/staff">Back to staff list</Link></Empty>
-  const st = staffStatus(s, today)
-  const mine = review.filter((r) => r.staff_id === s.id && !r.done)
-  const tasks = items.filter((t) => t.staff_id === s.id && !t.done && t.source !== 'question')
+  const tasks = items.filter((t) => t.staff_id === s.id && !t.done)
 
   return (
     <>
       <button className="link back" onClick={() => nav(-1)}><ArrowLeft size={16} /> Back</button>
       <ProfileHeader s={s} setModal={setModal} />
-      {mine.length > 0 && <div className="callout"><strong>To confirm</strong><ul className="review-list" style={{ paddingLeft: 0 }}>{mine.map((r) => <ReviewRow key={r.id} item={r} />)}</ul></div>}
-      {tasks.length > 0 && <Card title={`To-do (${tasks.length})`} action={<Link className="link small" to="/todo">See all to-dos</Link>}><ul className="review-list">{tasks.map((t) => <TodoRow key={t.id} t={t} onProfile />)}</ul></Card>}
       <Tabs<Tab>
         value={tab}
         onChange={(t) => { setTab(t); setParams({ tab: t }, { replace: true }) }}
         tabs={[
-          { key: 'summary', label: 'Summary' },
-          { key: 'job', label: 'Job description' },
-          { key: 'checklist', label: 'Checklist' },
-          { key: 'details', label: 'Details' },
-          { key: 'documents', label: 'Documents' },
-          { key: 'pay', label: 'Pay & position' },
-          { key: 'letters', label: 'Letters' },
+          { key: 'overview', label: tasks.length ? `Overview (${tasks.length} to do)` : 'Overview' },
+          { key: 'work', label: 'Job & pay' },
           { key: 'leave', label: 'Leave' },
+          { key: 'papers', label: 'Papers' },
+          { key: 'details', label: 'Details' },
         ]}
       />
       <div className="tab-body">
-        {tab === 'summary' && <Summary s={s} />}
-        {tab === 'job' && <JobTab s={s} />}
-        {tab === 'checklist' && <ChecklistTab s={s} />}
-        {tab === 'details' && <Details s={s} />}
-        {tab === 'documents' && (db.mode === 'claude' ? <FolderDocs s={s} /> : <Documents s={s} />)}
-        {tab === 'pay' && <Pay s={s} />}
-        {tab === 'letters' && <LettersTab s={s} />}
+        {tab === 'overview' && <Summary s={s} tasks={tasks} />}
+        {tab === 'work' && <><Pay s={s} /><LettersTab s={s} /><JobTab s={s} /></>}
         {tab === 'leave' && <LeaveTab s={s} />}
+        {tab === 'papers' && <>{db.mode === 'claude' ? <FolderDocs s={s} /> : <Documents s={s} />}<ChecklistTab s={s} /></>}
+        {tab === 'details' && <Details s={s} />}
       </div>
 
+      {modal === 'leave' && <LeaveModal staffId={s.id} onClose={() => setModal(null)} />}
+      {modal === 'pay' && <SalaryChangeModal staffId={s.id} onClose={() => setModal(null)} />}
       {modal === 'todo' && <TodoModal staffId={s.id} onClose={() => setModal(null)} />}
       {modal === 'share' && <ShareFormModal staff={s} onClose={() => setModal(null)} />}
       {modal === 'confirm' && <ConfirmModal s={s} onClose={() => setModal(null)} />}
@@ -100,7 +95,9 @@ function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => voi
   const { changes, today, reload } = data
   const journey = journeyFor(s, data)
   const toast = useToast()
+  const nav = useNavigate()
   const st = staffStatus(s, today)
+  const trial = st === 'probation' || st === 'upcoming'
   const stillHere = async () => {
     try { await db.update<Staff>('staff', s.id, { status_unclear: false }); await reload(); toast('Marked as still employed') } catch (e) { toast((e as Error).message, 'error') }
   }
@@ -120,16 +117,22 @@ function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => voi
         </div>
       </div>
       <div className="profile-actions">
-        {journey && <Link className="btn" to={`/staff/${s.id}/${journey.kind}`}><ListOrdered size={16} /> {journey.kind === 'joining' ? 'Joining' : 'Leaving'} steps ({journey.done} of {journey.total})</Link>}
-        <button className="btn" onClick={() => setModal('todo')}><Plus size={16} /> Add to-do</button>
         {st === 'unclear' && <button className="btn btn-primary" onClick={stillHere}><BadgeCheck size={16} /> Still employed</button>}
-        {(st === 'probation' || st === 'upcoming') && <>
-          <button className="btn btn-primary" onClick={() => setModal('confirm')}><BadgeCheck size={16} /> Confirm</button>
-          <button className="btn" onClick={() => setModal('extend')}><Clock size={16} /> Extend probation</button>
-        </>}
-        {db.mode !== 'claude' && !s.form_submitted_at && st !== 'left' && <button className="btn" onClick={() => setModal('share')}><Send size={16} /> {s.form_token ? 'Resend form' : 'Send form'}</button>}
-        {!s.end_date && <button className="btn btn-ghost" onClick={() => setModal('leaving')}><LogOut size={16} /> Record leaving</button>}
-        {s.end_date && <button className="btn btn-ghost" onClick={() => setModal('leaving')}><Pencil size={16} /> Edit leaving</button>}
+        {journey && <Link className="btn btn-primary" to={`/staff/${s.id}/${journey.kind}`}><ListOrdered size={16} /> {journey.kind === 'joining' ? 'Joining' : 'Leaving'} steps ({journey.done} of {journey.total})</Link>}
+        <Menu label="Actions" items={[
+          ...(st === 'left' ? [] : [
+            { label: 'Record leave or MC', icon: <CalendarDays size={16} />, onClick: () => setModal('leave') },
+            { label: 'Record a raise or promotion', icon: <TrendingUp size={16} />, onClick: () => setModal('pay') },
+          ]),
+          { label: 'Write a letter', icon: <FileText size={16} />, onClick: () => nav(`/letters?staff=${s.id}`) },
+          { label: 'Add a to-do', icon: <Plus size={16} />, onClick: () => setModal('todo') },
+          ...(trial ? [
+            { label: 'Confirm after probation', icon: <BadgeCheck size={16} />, onClick: () => setModal('confirm') },
+            { label: 'Extend probation', icon: <Clock size={16} />, onClick: () => setModal('extend') },
+          ] : []),
+          ...(db.mode !== 'claude' && !s.form_submitted_at && st !== 'left' ? [{ label: s.form_token ? 'Resend the form' : 'Send the form', icon: <Send size={16} />, onClick: () => setModal('share') }] : []),
+          { label: s.end_date ? 'Edit leaving' : 'Record leaving', icon: <LogOut size={16} />, onClick: () => setModal('leaving') },
+        ]} />
       </div>
     </div>
   )
@@ -137,14 +140,13 @@ function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => voi
 
 // ---------- Summary / timeline ----------
 
-function Summary({ s }: { s: Staff }) {
-  const { changes, letters, leave, today } = useData()
+function Summary({ s, tasks }: { s: Staff; tasks: TodoItem[] }) {
+  const { changes, letters, leave, settings, today } = useData()
+  const [all, setAll] = useState(false)
+  const [setup, setSetup] = useState(false)
   const st = staffStatus(s, today)
   const myChanges = changes.filter((c) => c.staff_id === s.id)
   const myLetters = letters.filter((l) => l.staff_id === s.id)
-  const end = s.end_date && s.end_date < today ? s.end_date : today
-  const svc = s.join_date ? between(s.join_date, end) : null
-
   type Ev = { date: string; icon: typeof UserPlus; tone: string; title: string; detail?: string; future?: boolean }
   const events: Ev[] = !s.join_date ? [] : [{ date: s.join_date, icon: UserPlus, tone: 'blue', title: 'Joined', detail: `${s.position}${s.starting_salary ? ` · ${fmtMoney(s.starting_salary)}` : ''}` }]
   if (s.confirmed_date) events.push({ date: s.confirmed_date, icon: BadgeCheck, tone: 'green', title: 'Confirmed', detail: !s.join_date ? '' : `After ${diffDays(s.join_date, s.confirmed_date) >= 0 ? serviceLabel(s.join_date, s.confirmed_date) : ''} probation` })
@@ -163,15 +165,16 @@ function Summary({ s }: { s: Staff }) {
   if (s.end_date) events.push({ date: s.end_date, icon: LogOut, tone: 'red', title: s.end_date < today ? 'Left the company' : 'Last working day', detail: [s.end_type, s.end_reason].filter(Boolean).join(' · '), future: s.end_date > today })
   events.sort((a, b) => a.date.localeCompare(b.date))
 
-  const legal = statutoryLeave(svc?.years || 0)
-  const taken = (k: string) => Math.round(leave.filter((l) => l.staff_id === s.id && l.leave_type === k).reduce((n, l) => n + leaveDaysInRange(l, iso(parts(today).y, 1, 1), iso(parts(today).y, 12, 31)), 0) * 10) / 10
-
-  // Leave per year
-  const years = Array.from(new Set(leave.filter((l) => l.staff_id === s.id).map((l) => parts(l.start_date).y))).sort((a, b) => b - a)
+  const b = leaveBalance(s, leave, settings, parts(today).y, today)
 
   return (
     <div className="grid-2">
-      <Card title="Career timeline" className="span-rows">
+      <div className="stack">
+      {tasks.length > 0 && <Card title={`To do (${tasks.length})`} action={<Link className="link small" to="/todo">All to-dos</Link>}>
+        <ul className="review-list">{(all ? tasks : tasks.slice(0, 4)).map((t) => <TodoRow key={t.id} t={t} onProfile />)}</ul>
+        {tasks.length > 4 && <button className="link small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${tasks.length}`}</button>}
+      </Card>}
+      <Card title="Career timeline">
         <ol className="timeline">
           {events.map((e, i) => (
             <li key={i} className={`tl-item tone-${e.tone} ${e.future ? 'future' : ''}`}>
@@ -185,41 +188,24 @@ function Summary({ s }: { s: Staff }) {
           ))}
         </ol>
       </Card>
+      </div>
+      <div className="stack">
       <Card title="At a glance">
         <dl className="facts">
-          <dt>Length of service</dt><dd><strong>{svc ? `${svc.years} years ${svc.months} months` : 'Join date not recorded'}</strong>{s.end_date && s.end_date < today ? ' (at leaving)' : ''}</dd>
           <dt>Current salary</dt><dd>{fmtMoney(currentSalary(s, changes, today))}{salaryAsOf(s, changes, today) && <div className={`small ${salaryIsStale(s, changes, today) ? 'warn-text' : 'muted'}`}>as of {fmtDate(salaryAsOf(s, changes, today))}{salaryIsStale(s, changes, today) ? ', may be out of date' : ''}</div>}</dd>
           {s.allowances && <><dt>Allowances</dt><dd>{s.allowances}</dd></>}
-          <dt>Current position</dt><dd>{currentPosition(s, changes, today)}</dd>
           <dt>Probation</dt><dd>{s.confirmed_date ? `Confirmed on ${fmtDate(s.confirmed_date)}` : st === 'confirmed' || !s.join_date ? 'Confirmation date not recorded' : `${s.probation_months} months · ends ${fmtDate(probationEnd(s))}`}</dd>
-          {s.contract_end && <><dt>Contract ends</dt><dd>{fmtDate(s.contract_end)}</dd></>}
           <dt>Birthday</dt><dd>{s.dob ? `${fmtDate(s.dob)} · age ${between(s.dob, today).years} · next ${fmtDate(nextAnniversary(s.dob, today))}` : '—'}</dd>
-          <dt>Leave recorded in {parts(today).y}</dt><dd>{taken('annual')} of {s.annual_leave_override ?? legal.annual} annual days, {taken('mc')} of {legal.sick} MC days</dd>
+          {st !== 'left' && <><dt>Annual leave left</dt><dd>{b.tracked ? <><strong>{b.left}</strong> of {b.entitled + b.carried} days in {b.year}</> : <>Not known. <button className="link" onClick={() => setSetup(true)}>Enter days taken in {b.year}</button></>}</dd></>}
+          {st !== 'left' && b.tracked && <><dt>MC left</dt><dd>{b.sick.left} of {b.sick.entitled} days</dd></>}
           <dt>Next work anniversary</dt><dd>{st === 'left' || !s.join_date ? '—' : fmtDate(nextAnniversary(s.join_date, addDays(today, 1)))}</dd>
-          <dt>IC</dt><dd>{s.ic_no || '—'}</dd>
           {db.mode !== 'claude' && <><dt>Employment form</dt><dd>{s.form_submitted_at ? `Submitted ${fmtDate(s.form_submitted_at.slice(0, 10))}` : s.form_token ? 'Sent, waiting for reply' : 'Not sent'}</dd></>}
           {s.end_date && <><dt>Leaving</dt><dd>{s.end_type || 'Left'} · last day {fmtDate(s.end_date)}{s.end_reason ? ` · ${s.end_reason}` : ''}</dd></>}
         </dl>
       </Card>
-      <Card title="Leave taken by year">
-        {years.length === 0 ? <Empty title="No leave recorded" /> : (
-          <table className="table compact">
-            <thead><tr><th>Year</th>{LEAVE_TYPES.map((t) => <th key={t.key} title={t.label}>{t.short}</th>)}</tr></thead>
-            <tbody>
-              {years.map((y) => (
-                <tr key={y}>
-                  <td>{y}</td>
-                  {LEAVE_TYPES.map((t) => {
-                    const d = leave.filter((l) => l.staff_id === s.id && l.leave_type === t.key).reduce((n, l) => n + leaveDaysInRange(l, iso(y, 1, 1), iso(y, 12, 31)), 0)
-                    return <td key={t.key}>{d || '·'}</td>
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
       {s.notes && <Card title="Notes"><p className="pre">{s.notes}</p></Card>}
+      </div>
+      {setup && <LeaveSetupModal year={b.year} staffId={s.id} onClose={() => setSetup(false)} />}
     </div>
   )
 }
@@ -228,6 +214,9 @@ function Summary({ s }: { s: Staff }) {
 
 function ChecklistTab({ s }: { s: Staff }) {
   const { docs, review, today, reload } = useData()
+  const [old, setOld] = useState(false)
+  // Long finished for most people, so it stays folded away.
+  const joined = old || (!!s.join_date && diffDays(s.join_date, today) <= 90)
   const toast = useToast()
 
   const toggle = async (field: 'checklist' | 'offboarding', key: string, done: boolean) => {
@@ -245,13 +234,14 @@ function ChecklistTab({ s }: { s: Staff }) {
 
   const received = [
     ...DOC_TYPES.filter((d) => d.required).map((d) => ({ key: d.key, label: d.label, ok: hasDocument(s, d.key, docs) })),
-    ...(db.mode === 'claude' ? [] : [{ key: 'form', label: 'Employment form', ok: !!s.form_submitted_at }]),
+    { key: 'form', label: 'Employment form', ok: !!s.form_submitted_at },
   ]
 
 
   return (
     <div className="grid-2">
-      <Card title="Onboarding — my tasks">
+      {!joined && <p className="small"><button className="link" onClick={() => setOld(true)}>Show the joining checklist</button> <span className="muted">from {fmtDate(s.join_date)}</span></p>}
+      {joined && <Card title="Joining checklist">
         <ul className="checklist">
           {onboardingTasks(s).map((t) => {
             const item = s.checklist?.[t.key]
@@ -261,8 +251,8 @@ function ChecklistTab({ s }: { s: Staff }) {
             )
           })}
         </ul>
-      </Card>
-      <Card title="Information from the new hire">
+      </Card>}
+      {db.mode !== 'claude' && <Card title="Information from the new hire">
         <ul className="checklist">
           {received.map((r) => (
             <li key={r.key} className={`cl-row ${r.ok ? 'done' : ''}`}>
@@ -272,10 +262,10 @@ function ChecklistTab({ s }: { s: Staff }) {
             </li>
           ))}
         </ul>
-        <p className="muted small">{db.mode === 'claude' ? 'Based on the file names in the staff folder.' : 'Ticks automatically when the new hire submits the employment form, or when you upload the document under Documents.'}</p>
-      </Card>
+        <p className="muted small">Ticks automatically when the new hire submits the employment form, or when you upload the document above.</p>
+      </Card>}
       {s.end_date && (
-        <Card title={`Offboarding — last day ${fmtDate(s.end_date)}`}>
+        <Card title={`Leaving checklist, last day ${fmtDate(s.end_date)}`}>
           <ul className="checklist">
             {offboardingTasks(s).map((t) => (
               <ChecklistRow key={t.key} label={t.label} hint={t.key === 'cp22a' ? `${t.hint} · by ${fmtDate(t.due)}` : t.hint} item={s.offboarding?.[t.key]}
@@ -356,9 +346,10 @@ function Details({ s }: { s: Staff }) {
     nav('/staff')
   }
 
+  let blank = 0
   const F = ({ label, k, type = 'text' }: { label: string; k: keyof Staff; type?: string }) => (
     // called as a function (not <F/>) so inputs keep focus while typing
-    <Field label={label}>{edit ? <Input type={type} value={(f[k] as string) ?? ''} onChange={set(k)} /> : <div className="value">{type === 'date' ? fmtDate(s[k] as string) : (s[k] as string) || '—'}</div>}</Field>
+    !edit && !s[k] && s[k] !== 0 ? (blank++, null) : <Field label={label}>{edit ? <Input type={type} value={(f[k] as string) ?? ''} onChange={set(k)} /> : <div className="value">{type === 'date' ? fmtDate(s[k] as string) : (s[k] as string) || '—'}</div>}</Field>
   )
 
   return (
@@ -387,16 +378,18 @@ function Details({ s }: { s: Staff }) {
           {F({ label: 'Allowances', k: 'allowances' })}
           {F({ label: 'Starting salary (RM)', k: 'starting_salary', type: 'number' })}
           {F({ label: 'Annual leave entitlement override (days)', k: 'annual_leave_override', type: 'number' })}
-          <Field label="Notes" wide>{edit ? <Textarea value={f.notes || ''} onChange={set('notes')} /> : <div className="value pre">{s.notes || '—'}</div>}</Field>
+          {(edit || s.notes) && <Field label="Notes" wide>{edit ? <Textarea value={f.notes || ''} onChange={set('notes')} /> : <div className="value pre">{s.notes || '—'}</div>}</Field>}
         </div>
       </Card>
       {FORM_SECTIONS.map((sec) => {
         const fields = sec.fields.filter((x) => !['full_name', 'preferred_name', 'ic_no', 'dob', 'phone', 'email'].includes(x.key))
-        if (!fields.length) return null
+        const shown = edit ? fields : fields.filter((x) => profile[x.key])
+        blank += fields.length - shown.length
+        if (!shown.length) return null
         return (
           <Card key={sec.title} title={`${sec.title}${s.form_submitted_at ? '' : ' (from employment form)'}`}>
             <div className="form-grid">
-              {fields.map((fl) => (
+              {shown.map((fl) => (
                 <Field key={fl.key} label={fl.label} wide={fl.type === 'textarea'}>
                   {edit ? <Input value={profile[fl.key] || ''} onChange={(e) => setProfile({ ...profile, [fl.key]: e.target.value })} />
                     : <div className="value pre">{profile[fl.key] || '—'}</div>}
@@ -411,10 +404,11 @@ function Details({ s }: { s: Staff }) {
           <dl className="facts">{Object.entries(profile).filter(([k]) => !ALL_FORM_FIELDS.some((x) => x.key === k)).map(([k, v]) => <Fragment key={k}><dt>{k.replace(/_/g, ' ')}</dt><dd>{v}</dd></Fragment>)}</dl>
         </Card>
       )}
-      <Card title="Danger zone">
+      {!edit && blank > 0 && <p className="muted small">{blank} blank {blank === 1 ? 'field is' : 'fields are'} hidden. Choose Edit details to fill them in.</p>}
+      {edit && <Card title="Delete this person">
         <p className="muted small">Deleting removes the person from Form E counts and all history. For staff who leave, use <strong>Record leaving</strong> instead.</p>
         <button className="btn btn-danger" onClick={del}><Trash2 size={16} /> Delete staff permanently</button>
-      </Card>
+      </Card>}
     </>
   )
 }
@@ -605,17 +599,16 @@ function LettersTab({ s }: { s: Staff }) {
 // ---------- Leave ----------
 
 function LeaveTab({ s }: { s: Staff }) {
-  const { leave, today, reload } = useData()
+  const { leave, today, settings, reload } = useData()
   const [add, setAdd] = useState(false)
   const [editRec, setEditRec] = useState<LeaveRecord | null>(null)
   const open = useOpenFile()
   const y = parts(today).y
   const [year, setYear] = useState(y)
   const mine = leave.filter((l) => l.staff_id === s.id && (parts(l.start_date).y === year || parts(l.end_date).y === year)).sort((a, b) => b.start_date.localeCompare(a.start_date))
-  const svcYears = !s.join_date ? 0 : between(s.join_date, iso(year, 12, 31)).years
-  const stat = statutoryLeave(Math.max(0, svcYears))
-  const used = (t: string) => leave.filter((l) => l.staff_id === s.id && l.leave_type === t).reduce((n, l) => n + leaveDaysInRange(l, iso(year, 1, 1), iso(year, 12, 31)), 0)
-  const entitlement = s.annual_leave_override ?? stat.annual
+  const b = leaveBalance(s, leave, settings, year, today)
+  const used = (t: string) => Math.round(leave.filter((l) => l.staff_id === s.id && l.leave_type === t).reduce((n, l) => n + leaveDaysInRange(l, iso(year, 1, 1), iso(year, 12, 31)), 0) * 10) / 10
+  const [setup, setSetup] = useState(false)
 
   const del = async (l: LeaveRecord) => {
     if (!await askConfirm('Delete this leave record?')) return
@@ -624,20 +617,22 @@ function LeaveTab({ s }: { s: Staff }) {
   }
 
   const years = useMemo(() => {
-    const set = new Set([y, ...leave.filter((l) => l.staff_id === s.id).map((l) => parts(l.start_date).y)])
+    const set = new Set([y, y + 1, ...leave.filter((l) => l.staff_id === s.id).map((l) => parts(l.start_date).y)])
     return Array.from(set).sort((a, b) => b - a)
   }, [leave, s.id, y])
 
   return (
     <>
       <div className="stats">
-        <div className="stat tone-blue"><div><div className="stat-value">{used('annual')} / {entitlement}</div><div className="stat-label">Annual leave used ({year})</div><div className="stat-hint">{s.annual_leave_override != null ? 'Custom entitlement' : s.join_date ? `Statutory minimum (${svcYears} yr service)` : 'Join date not recorded'}</div></div></div>
-        <div className="stat tone-amber"><div><div className="stat-value">{used('mc')} / {stat.sick}</div><div className="stat-label">MC used ({year})</div><div className="stat-hint">Excludes hospitalisation</div></div></div>
-        <div className="stat tone-grey"><div><div className="stat-value">{used('emergency')}</div><div className="stat-label">Emergency leave</div></div></div>
-        <div className="stat tone-red"><div><div className="stat-value">{used('unpaid')}</div><div className="stat-label">Unpaid leave</div></div></div>
+        <Stat label={`Annual days left in ${year}`} value={b.tracked ? b.left : 'Not known'} hint={b.tracked ? `${b.entitled} entitled${b.carried ? `, ${b.carried} carried over` : ''}, ${b.taken} taken${b.booked ? `, ${b.booked} booked` : ''}` : 'Enter the days taken first'} tone="blue" />
+        <Stat label="Earned, not used" value={b.tracked ? b.now : '·'} hint={b.now < 0 && b.tracked ? 'Leave was taken in advance' : 'Built up month by month so far'} tone="green" />
+        <Stat label="MC days left" value={b.tracked ? b.sick.left : 'Not known'} hint={`${b.sick.entitled} entitled, ${b.sick.taken} taken`} tone="amber" />
+        <Stat label="Emergency and unpaid" value={used('emergency') + used('unpaid')} hint={`${used('emergency')} emergency, ${used('unpaid')} unpaid`} tone="grey" />
       </div>
+      {b.assumed && <p className="muted small">The join date is missing, so the lowest legal entitlement is used. Add it under Details.</p>}
       <Card title="Leave records" action={<div className="row-gap">
         <select className="input input-sm" value={year} onChange={(e) => setYear(+e.target.value)}>{years.map((x) => <option key={x}>{x}</option>)}</select>
+        <button className="btn btn-sm" onClick={() => setSetup(true)}>Enter days taken</button>
         <button className="btn btn-primary btn-sm" onClick={() => setAdd(true)}><Plus size={14} /> Record leave</button>
       </div>}>
         {mine.length === 0 ? <Empty title={`No leave recorded in ${year}`} /> : (
@@ -660,6 +655,7 @@ function LeaveTab({ s }: { s: Staff }) {
           </table>
         )}
       </Card>
+      {setup && <LeaveSetupModal year={year} staffId={s.id} onClose={() => setSetup(false)} />}
       {add && <LeaveModal staffId={s.id} onClose={() => setAdd(false)} />}
       {editRec && <LeaveModal staffId={s.id} record={editRec} onClose={() => setEditRec(null)} />}
     </>

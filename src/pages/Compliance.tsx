@@ -42,7 +42,7 @@ export default function Compliance() {
   const tab = asked === 'deadlines' || asked === 'duties' ? asked : 'staff'
   const setTab = (t: 'staff' | 'deadlines' | 'duties') => setParams({ tab: t }, { replace: true })
   const [busy, setBusy] = useState('')
-  const findings = useMemo(() => complianceFindings({ staff, changes, leave, docs, today }), [staff, changes, leave, docs, today])
+  const findings = useMemo(() => complianceFindings({ settings, staff, changes, leave, docs, today }), [settings, staff, changes, leave, docs, today])
   const { y, m } = parts(today)
   const list = deadlines(iso(y, m, 1), addMonths(today, 6))
   const doneKeys = new Map(checks.map((c) => [c.key, c]))

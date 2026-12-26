@@ -59,6 +59,22 @@ function Company() {
       </div>
       <div className="form-actions"><button className="btn btn-primary" onClick={save}>Save</button></div>
     </Card>
+    <Card title="Leave balances">
+      <div className="form-grid">
+        <Field label="Unused annual leave at year end" hint="The Employment Act gives 12 months after each year of service to use it">
+          <select className="input" value={f.leave_carry} onChange={(e) => setF({ ...f, leave_carry: e.target.value as S['leave_carry'] })}>
+            <option value="year">Carries over for one more year</option><option value="march">Carries over until 31 March</option><option value="none">Does not carry over</option>
+          </select>
+        </Field>
+        <Field label="Emergency leave">
+          <select className="input" value={f.emergency_uses_annual ? 'annual' : 'own'} onChange={(e) => setF({ ...f, emergency_uses_annual: e.target.value === 'annual' })}>
+            <option value="own">Counted on its own</option><option value="annual">Comes out of annual leave</option>
+          </select>
+        </Field>
+        <Field label="All leave is recorded here from" hint="For earlier years, balances need the days taken typed in"><Input type="number" min={2000} max={2100} value={f.leave_start_year} onChange={(e) => setF({ ...f, leave_start_year: Number(e.target.value) })} /></Field>
+      </div>
+      <div className="form-actions"><button className="btn btn-primary" onClick={save}>Save</button></div>
+    </Card>
     <Card title="Working days & public holidays">
       <p className="muted small" style={{ marginTop: 0 }}>Leave days skip rest days and the holidays below. When a holiday falls on a Sunday, the next working day counts as the holiday. Dates the government marks as subject to change may move, so edit them here.</p>
       <div className="form-grid">

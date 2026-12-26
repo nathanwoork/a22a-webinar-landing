@@ -1,7 +1,8 @@
 // Labour-law checks and company deadlines. Figures were checked on RULES_CHECKED; review them when the law changes.
+import { leaveBalance, type LeaveSettings } from './leave'
 import {
   addDays, addMonths, between, currentPosition, currentSalary, diffDays, fmtDate, fmtMoney, hasDocument, isActive, iso, leaveDaysInRange, parts,
-  probationEnd, salaryIsStale, staffStatus, statutoryLeave, MONTHS, type LeaveRecord, type SalaryChange, type Staff, type StaffDoc,
+  probationEnd, salaryIsStale, staffStatus, MONTHS, type LeaveRecord, type SalaryChange, type Staff, type StaffDoc,
 } from '../../supabase/functions/_shared/hr.ts'
 
 export const RULES_CHECKED = '2026-12-26'
@@ -28,7 +29,7 @@ export interface Finding {
   people: { id: string; name: string; note?: string }[]
 }
 
-interface Input { staff: Staff[]; changes: SalaryChange[]; leave: LeaveRecord[]; docs: StaffDoc[]; today: string }
+interface Input { settings: LeaveSettings; staff: Staff[]; changes: SalaryChange[]; leave: LeaveRecord[]; docs: StaffDoc[]; today: string }
 
 export function overtimeCover(s: Staff, changes: SalaryChange[], today: string): 'wage' | 'manual' | 'maybe' | 'no' | 'unknown' {
   const title = currentPosition(s, changes, today)
@@ -39,7 +40,7 @@ export function overtimeCover(s: Staff, changes: SalaryChange[], today: string):
   return OVERSEES_MANUAL.test(title) ? 'maybe' : 'no'
 }
 
-export function complianceFindings({ staff, changes, leave, docs, today }: Input): Finding[] {
+export function complianceFindings({ settings, staff, changes, leave, docs, today }: Input): Finding[] {
   const active = staff.filter((s) => isActive(s, today))
   const who = (list: Staff[], note?: (s: Staff) => string | undefined) =>
     list.map((s) => ({ id: s.id, name: s.full_name, note: note?.(s) })).sort((a, b) => a.name.localeCompare(b.name))
@@ -98,15 +99,14 @@ export function complianceFindings({ staff, changes, leave, docs, today }: Input
     action: 'Fill in the missing details on each profile.', people: who(active.filter((s) => missing(s).length), (s) => `Missing ${missing(s).join(', ')}`),
   }, 'Every profile has the main register details')
 
-  const year = parts(today).y, from = iso(year, 1, 1), to = iso(year, 12, 31)
+  const year = parts(today).y
   const over: { id: string; name: string; note?: string }[] = []
   for (const s of active) {
-    const used = (k: string) => leave.filter((l) => l.staff_id === s.id && l.leave_type === k).reduce((n, l) => n + leaveDaysInRange(l, from, to), 0)
-    const min = statutoryLeave(s.join_date ? between(s.join_date, today).years : 0)
-    const annual = s.annual_leave_override ?? min.annual
+    const b = leaveBalance(s, leave, settings, year, today)
+    const hospital = leave.filter((l) => l.staff_id === s.id && l.leave_type === 'hospitalisation').reduce((n, l) => n + leaveDaysInRange(l, iso(year, 1, 1), iso(year, 12, 31)), 0)
     const notes = [
-      used('annual') > annual && `annual ${used('annual')} of ${annual}`, used('mc') > min.sick && `sick ${used('mc')} of ${min.sick}`,
-      used('hospitalisation') > 60 && `hospitalisation ${used('hospitalisation')} of 60`,
+      b.left < 0 && `annual ${b.taken + b.booked} of ${b.entitled + b.carried}`, b.sick.left < 0 && `sick ${b.sick.taken} of ${b.sick.entitled}`,
+      hospital > 60 && `hospitalisation ${hospital} of 60`,
     ].filter(Boolean)
     if (notes.length) over.push({ id: s.id, name: s.full_name, note: notes.join(', ') })
   }
@@ -246,9 +246,4 @@ export function layoffBenefit(monthly: number, from: string, to: string) {
   if (b.years < 1) return { months, rate: 0, amount: 0 }
   const rate = b.years < 2 ? 10 : b.years < 5 ? 15 : 20
   return { months, rate, amount: r2((monthly * 12 / 365) * rate * (months / 12)) }
-}
-
-/** Annual leave earned for part of a year: half a day or more rounds up, less is dropped. */
-export function proratedLeave(yearly: number, months: number) {
-  return Math.floor((yearly * Math.min(12, Math.max(0, months))) / 12 + 0.5)
 }

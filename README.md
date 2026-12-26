@@ -13,6 +13,7 @@ One place to track every staff member, from offer letter to CP22A.
 - **Search any staff member** (press `/`) to see their full timeline: joined → confirmed → increments/promotions → letters → left.
 - **Form E report**: employees at 1 Jan, joined and left during the year, and employees at 31 Dec, with name lists, monthly headcount and a CSV export.
 - **Job descriptions**: one per role, matched to staff by title or linked on the profile. Each is marked as taken from a company file or as a draft to review.
+- **Leave balances**: annual leave and MC left for each person, by calendar year, with unused days carried over by the rule set in Settings. Totals from before the dashboard can be typed in once.
 - **Joining & leaving**: a guided list of steps for each person, from offer letter to probation review and from last day to final pay.
 - **To-do**: your own tasks plus everything still open elsewhere (questions, onboarding steps, deadlines, payroll updates, draft job descriptions). Each links to its source, and a tick in either place shows in both.
 - **Compliance**: checks staff records against Malaysian labour, tax and safety rules, lists legal deadlines, and keeps a checklist of company duties.
@@ -20,7 +21,6 @@ One place to track every staff member, from offer letter to CP22A.
 - **Team structure**: staff by department and by reporting line.
 - **Start a task**: one button on every page for the common jobs (joining, leaving, leave, pay, probation, conduct, letters).
 - **Staff documents**: which papers are on file for each person, with a CSV export.
-- **To confirm**: a list of questions the staff records don't settle. People whose status is unclear are left out of headcounts until settled.
 - **Public holidays and work weeks**: leave days skip public holidays and rest days, with a six-day week for the departments you choose in Settings.
 - **Calendar & email**: add reminders to Google Calendar (one-off or a self-updating feed), and get a weekly reminder email.
 

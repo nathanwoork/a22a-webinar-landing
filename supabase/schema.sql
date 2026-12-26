@@ -122,7 +122,8 @@ alter table public.staff
   add column if not exists allowances text,
   add column if not exists jd_id uuid,
   add column if not exists status_unclear boolean not null default false,
-  add column if not exists folder jsonb;
+  add column if not exists folder jsonb,
+  add column if not exists leave_setup jsonb;
 alter table public.salary_changes alter column payroll_updated drop not null; -- null = not known
 
 create table if not exists public.job_descriptions (

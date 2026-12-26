@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Home, Users, FileText, CalendarDays, BarChart3, Settings as Cog, Search, LogOut, TrendingUp, Menu, FlaskConical, Briefcase, Network, FolderCheck, ListChecks, Lock, Scale, BookOpen, SquareCheckBig, Plus, CornerDownRight, ArrowLeftRight } from 'lucide-react'
+import { Home, Users, FileText, CalendarDays, BarChart3, Settings as Cog, Search, LogOut, TrendingUp, Menu, FlaskConical, Briefcase, Network, FolderCheck, Lock, Scale, BookOpen, SquareCheckBig, Plus, CornerDownRight, ArrowLeftRight } from 'lucide-react'
 import { useData } from '../lib/store'
 import { db } from '../lib/db'
 import { dueSoon, useTodos } from '../lib/todos'
@@ -12,7 +12,6 @@ const NAV = [
   { group: '', items: [
     { to: '/', label: 'Home', icon: Home, end: true },
     { to: '/todo', label: 'To-do', icon: SquareCheckBig, Plus, CornerDownRight },
-    { to: '/review', label: 'To confirm', icon: ListChecks },
   ] },
   { group: 'People', items: [
     { to: '/staff', label: 'Staff', icon: Users },
@@ -37,6 +36,8 @@ const NAV = [
 /** Things people look for by what they are, not by which page holds them. */
 const PLACES: { label: string; hint: string; to: string; words: string }[] = [
   { label: 'Record leave or MC', hint: 'Leave & MC', to: '/leave?add=1', words: 'annual medical sick emergency unpaid maternity paternity hospital absent holiday cuti' },
+  { label: 'Leave balances', hint: 'Leave & MC', to: '/leave', words: 'annual days left remaining carry forward carried over entitlement mc baki cuti' },
+  { label: 'Details to confirm', hint: 'To-do', to: '/todo?show=question', words: 'questions review unclear missing' },
   { label: 'Record a raise or promotion', hint: 'Pay changes', to: '/salary?add=1', words: 'increment salary pay adjustment gaji' },
   { label: 'Add new staff', hint: 'Staff', to: '/staff/new', words: 'join joining hire onboarding new employee' },
   { label: 'Joining and leaving steps', hint: 'Joining & leaving', to: '/moves', words: 'onboarding offboarding new hire resign resignation last day exit checklist cp22 cp22a clearance' },
@@ -57,8 +58,7 @@ const PLACES: { label: string; hint: string; to: string; words: string }[] = [
 ]
 
 export default function Layout({ children, userEmail }: { children: ReactNode; userEmail?: string }) {
-  const { settings, review } = useData()
-  const open_ = review.filter((r) => !r.done).length
+  const { settings } = useData()
   const { items, today } = useTodos()
   const due = dueSoon(items, today).length
   const [open, setOpen] = useState(false)
@@ -80,7 +80,6 @@ export default function Layout({ children, userEmail }: { children: ReactNode; u
             <NavLink key={to} to={to} end={end} className={({ isActive }) => `nav-link ${(guided ? to === '/moves' : isActive) ? 'active' : ''}`}>
               <Icon size={18} /> {label}
               {to === '/todo' && due > 0 && <span className="nav-count" title="Due within 7 days or passed">{due}</span>}
-              {to === '/review' && open_ > 0 && <span className="nav-count">{open_}</span>}
             </NavLink>
           ))}</div>)}
         </nav>

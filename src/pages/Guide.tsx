@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
+import { proratedLeave } from '../lib/leave'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useData } from '../lib/store'
-import { layoffBenefit, MIN_WAGE, NEXT_MIN_WAGE, noticeWeeks, OT_WAGE_LIMIT, overtimePay, proratedLeave, RULES_CHECKED, STAMP_EXEMPT } from '../lib/compliance'
+import { layoffBenefit, MIN_WAGE, NEXT_MIN_WAGE, noticeWeeks, OT_WAGE_LIMIT, overtimePay, RULES_CHECKED, STAMP_EXEMPT } from '../lib/compliance'
 import { Card, Field, Input, PageHead, Select, Tabs } from '../components/ui'
 import { between, currentSalary, fmtDate, fmtMoney, isActive, statutoryLeave } from '../../supabase/functions/_shared/hr.ts'
 

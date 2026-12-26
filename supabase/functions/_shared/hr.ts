@@ -27,6 +27,8 @@ export interface Staff {
   end_type?: string | null
   end_reason?: string | null
   annual_leave_override?: number | null
+  /** Leave figures brought in by hand, by year: days carried in, and days taken before leave was recorded here. */
+  leave_setup?: Record<string, { carried?: number | null; annual_taken?: number | null; mc_taken?: number | null }> | null
   checklist?: Checklist | null
   offboarding?: Checklist | null
   profile?: Record<string, string> | null

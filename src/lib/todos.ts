@@ -5,7 +5,7 @@ import { useData } from './store'
 import { db } from './db'
 import { checkedFinding, complianceFindings, deadlines, dutyState, DUTIES, findingKey, STAMP_EXEMPT, type ComplianceCheck } from './compliance'
 import {
-  addDays, diffDays, fmtDate, fmtMoney, iso, NOT_NEEDED, offboardingTasks, onboardingTasks, parts, probationEnd, staffStatus,
+  addDays, diffDays, fmtDate, fmtMoney, isActive, iso, NOT_NEEDED, offboardingTasks, onboardingTasks, parts, probationEnd, staffStatus,
   type Checklist, type JobDescription, type ReviewItem, type SalaryChange, type Staff,
 } from '../../supabase/functions/_shared/hr.ts'
 
@@ -37,6 +37,8 @@ export interface TodoItem {
   to?: string
   toLabel?: string
   own?: OwnTodo
+  /** A question about the records, with room for the answer. */
+  ask?: ReviewItem
   /** Saves the tick on the original record. Missing when the item clears by itself once the record is fixed. */
   tick?: (done: boolean) => Promise<unknown>
 }
@@ -58,7 +60,7 @@ async function setCheck(key: string, on: boolean, checks: ComplianceCheck[], tod
 
 type Data = Omit<ReturnType<typeof useData>, 'reload'>
 
-export function buildTodos({ staff, changes, leave, docs, jds, review, checks, todos, today }: Data): TodoItem[] {
+export function buildTodos({ staff, changes, leave, docs, jds, review, checks, todos, settings, today }: Data): TodoItem[] {
   const out: TodoItem[] = []
   const byId = new Map(staff.map((s) => [s.id, s]))
   const short = (s: Staff) => s.preferred_name || s.full_name
@@ -111,6 +113,15 @@ export function buildTodos({ staff, changes, leave, docs, jds, review, checks, t
     })
   }
 
+  // Balances and carried-over days need the totals for the year before leave was recorded here.
+  const last = settings.leave_start_year - 1
+  const noLeave = diffDays(today, iso(last, 12, 31)) <= 45 && diffDays(iso(last, 12, 31), today) <= 366
+    ? staff.filter((s) => isActive(s, today) && !(s.join_date > iso(last, 12, 31)) && s.leave_setup?.[last]?.annual_taken == null).length : 0
+  if (noLeave && settings.leave_carry !== 'none') out.push({
+    id: `leave-start-${last}`, source: 'staff', title: `Enter the leave taken in ${last} for ${noLeave} ${noLeave === 1 ? 'person' : 'people'}`, detail: `Works out what each person brings into ${last + 1}. Clears once everyone has a figure.`,
+    due: iso(last + 1, 1, 15), done: false, to: `/leave?setup=${last}`, toLabel: 'Enter days taken',
+  })
+
   const { y, m } = parts(today)
   for (const d of deadlines(iso(y, m, 1), addDays(today, 60))) {
     const c = checks.find((x) => x.key === d.key)
@@ -119,7 +130,7 @@ export function buildTodos({ staff, changes, leave, docs, jds, review, checks, t
   // Points the staff tasks above already cover one by one.
   const listed = new Set(['cp22', 'probation', 'contract', 'leaving'])
   const asked = new Set(review.filter((r) => !r.done).map((r) => r.staff_id))
-  for (const f of complianceFindings({ staff, changes, leave, docs, today })) {
+  for (const f of complianceFindings({ settings, staff, changes, leave, docs, today })) {
     if ((f.level !== 'fix' && f.level !== 'check') || listed.has(f.key)) continue
     const people = f.people.filter((p) => !(f.key === 'stamping' && covered.has(`${p.id}:stamping`)) && !(f.key === 'unclear' && asked.has(p.id)))
     if (f.people.length && !people.length) continue
@@ -137,7 +148,7 @@ export function buildTodos({ staff, changes, leave, docs, jds, review, checks, t
     if (r.task && covered.has(`${r.staff_id}:${r.task}`)) continue
     out.push({
       id: `ask-${r.id}`, source: 'question', title: r.question, detail: r.done && r.answer ? `Answer: ${r.answer}` : r.detail, done: r.done, staff_id: r.staff_id,
-      to: r.staff_id && !r.done ? `/staff/${r.staff_id}` : '/review', toLabel: r.staff_id && !r.done ? 'Staff record' : 'To confirm', tick: (done) => db.update<ReviewItem>('review_items', r.id, { done }),
+      ask: r, ...(r.staff_id && byId.has(r.staff_id) ? { to: `/staff/${r.staff_id}`, toLabel: 'Staff record' } : {}), tick: (done) => db.update<ReviewItem>('review_items', r.id, { done }),
     })
   }
 

@@ -27,7 +27,7 @@ export function gcalLink(r: { title: string; date: string; detail?: string }) {
 }
 
 export default function Dashboard() {
-  const { staff, changes, leave, docs, review, jds, today, reload } = useData()
+  const { staff, changes, leave, docs, review, jds, settings, today, reload } = useData()
   const toast = useToast()
   const { y, m } = parts(today)
   const [horizon, setHorizon] = useState(30)
@@ -49,7 +49,7 @@ export default function Dashboard() {
   const dueCount = dueSoon(items, today).length
   const open = items.filter((t) => !t.done)
   const next = [...open.filter((t) => t.due && diffDays(today, t.due) <= 30), ...open.filter((t) => !t.due && (t.source === 'own' || t.source === 'staff'))].slice(0, 7)
-  const toFix = useMemo(() => complianceFindings({ staff, changes, leave, docs, today }).filter((f) => f.level === 'fix').length, [staff, changes, leave, docs, today])
+  const toFix = useMemo(() => complianceFindings({ settings, staff, changes, leave, docs, today }).filter((f) => f.level === 'fix').length, [settings, staff, changes, leave, docs, today])
   const kinds = Array.from(new Set(reminders.map((r) => r.kind)))
   const shown = filter === 'all' ? reminders : reminders.filter((r) => r.kind === filter)
 
@@ -105,7 +105,7 @@ export default function Dashboard() {
           {(toFix > 0 || openReview > 0 || draftJds > 0) && <div className="when-ready">
             <strong className="small">Also open</strong>
             {toFix > 0 && <Link to="/compliance">{toFix} legal {toFix > 1 ? 'points' : 'point'} to fix</Link>}
-            {openReview > 0 && <Link to="/review">{openReview} details to confirm</Link>}
+            {openReview > 0 && <Link to="/todo?show=question">{openReview} details to confirm</Link>}
             {draftJds > 0 && <Link to="/todo?show=jd">{draftJds} job {draftJds > 1 ? 'descriptions' : 'description'} to review</Link>}
           </div>}
         </Card>

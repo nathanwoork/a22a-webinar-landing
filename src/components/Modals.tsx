@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { awayTogether, leaveBalance } from '../lib/leave'
 import { useNavigate } from 'react-router-dom'
 import { Copy, MessageCircle, Mail, RefreshCw } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
@@ -7,7 +8,7 @@ import { MIN_WAGE } from '../lib/compliance'
 import { db, storagePath, getConnection, isPublicKey } from '../lib/db'
 import { Modal, Field, Input, Select, Textarea } from './ui'
 import {
-  currentPosition, currentSalary, suggestDays, LEAVE_TYPES, DOC_TYPES, parts, addMonths, iso, between, fmtMoney, leaveDaysInRange, statutoryLeave,
+  currentPosition, currentSalary, suggestDays, LEAVE_TYPES, DOC_TYPES, parts, addMonths, iso, between, fmtMoney, leaveDaysInRange, 
   type Staff, type SalaryChange, type ChangeType, type LeaveRecord, type LeaveType, type StaffDoc,
 } from '../../supabase/functions/_shared/hr.ts'
 
@@ -122,17 +123,25 @@ export function LeaveModal({ staffId, record, onClose }: { staffId?: string; rec
   const [busy, setBusy] = useState(false)
 
   const calendar = (id: string) => calendarFor(settings, staff.find((x) => x.id === id)?.department)
+  const others = leave.filter((l) => l.id !== record?.id)
+  const usesAnnual = f.leave_type === 'annual' || (f.leave_type === 'emergency' && settings.emergency_uses_annual)
+  const person = staff.find((x) => x.id === f.staff_id)
+  const balance = person && leaveBalance(person, others, settings, parts(f.start_date).y, today)
+  const together = person && f.leave_type === 'annual' ? awayTogether(person, staff, others, f.start_date, f.end_date) : []
   // Warns, but never blocks, when a record goes past the legal or company limit.
   const warning = (() => {
     const s = staff.find((x) => x.id === f.staff_id)
     const n = Number(f.days) || 0
     if (!s || !n) return ''
     const y = parts(f.start_date).y
-    const used = leave.filter((l) => l.staff_id === s.id && l.leave_type === f.leave_type && l.id !== record?.id).reduce((t, l) => t + leaveDaysInRange(l, iso(y, 1, 1), iso(y, 12, 31)), 0) + n
     const served = s.join_date && f.start_date > s.join_date ? between(s.join_date, f.start_date).years : 0
-    const min = statutoryLeave(served)
-    const cap = f.leave_type === 'annual' ? s.annual_leave_override ?? min.annual : f.leave_type === 'mc' ? min.sick : f.leave_type === 'hospitalisation' ? 60 : 0
-    if (cap && used > cap) return `This brings the ${y} total to ${used} days, above the entitlement of ${cap}.`
+    const b = leaveBalance(s, others, settings, y, today)
+    if (usesAnnual && b.tracked && n > b.left) return `This is ${Math.round((n - b.left) * 10) / 10} more than the ${b.left} annual days left for ${y}. Extra days are normally unpaid.`
+    if (f.leave_type === 'mc' && n > b.sick.left) return `This brings MC for ${y} to ${b.sick.taken + n} days, above the entitlement of ${b.sick.entitled}.`
+    if (f.leave_type === 'hospitalisation') {
+      const used = others.filter((l) => l.staff_id === s.id && l.leave_type === 'hospitalisation').reduce((t, l) => t + leaveDaysInRange(l, iso(y, 1, 1), iso(y, 12, 31)), 0) + n
+      if (used > 60) return `This brings hospitalisation leave for ${y} to ${used} days, above the entitlement of 60.`
+    }
     if (f.leave_type === 'maternity' && n < 98) return 'Maternity leave is at least 98 days in a row, counting rest days and public holidays. Change the number of days if this is the whole leave.'
     if (f.leave_type === 'paternity' && n < 7) return 'Paternity leave is 7 days in a row, counting rest days and public holidays.'
     if (f.leave_type === 'paternity' && s.join_date && served < 1) return 'Paid paternity leave needs at least 12 months of service.'
@@ -186,6 +195,11 @@ export function LeaveModal({ staffId, record, onClose }: { staffId?: string; rec
         <Field label="From"><Input type="date" required value={f.start_date} onChange={(e) => setDates('start_date', e.target.value)} /></Field>
         <Field label="To"><Input type="date" required value={f.end_date} min={f.start_date} onChange={(e) => setDates('end_date', e.target.value)} /></Field>
         <Field label="Number of days" hint="Skips rest days and public holidays. Use 0.5 for a half day."><Input type="number" step="0.5" min="0" required value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></Field>
+        {balance && usesAnnual && <p className="leave-now field-wide">{balance.tracked
+          ? <><strong>{balance.left}</strong> annual days left for {balance.year}, <strong>{Math.round((balance.left - (Number(f.days) || 0)) * 10) / 10}</strong> after this.{balance.now < balance.left && ` ${Math.max(0, balance.now)} earned so far and not used.`}</>
+          : `Leave for ${balance.year} was not entered before, so the balance is not known.`}</p>}
+        {balance && f.leave_type === 'mc' && <p className="leave-now field-wide"><strong>{balance.sick.left}</strong> MC days left for {balance.year}.</p>}
+        {together.length > 0 && <p className="warn-note field-wide" role="status">Also away from {person!.department} on those days: {together.map((x) => x.preferred_name || x.full_name).join(', ')}.</p>}
         {warning && <p className="warn-note field-wide" role="status">{warning}</p>}
         {db.mode !== 'claude' && <Field label={f.leave_type === 'mc' || f.leave_type === 'hospitalisation' ? 'MC / medical slip' : 'Attachment'}>
           <Input type="file" accept="image/*,.pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} />

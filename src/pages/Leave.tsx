@@ -5,8 +5,9 @@ import { useData, useDownload } from '../lib/store'
 import { askConfirm } from '../components/confirm'
 import { canPrint } from '../lib/browser'
 import { db } from '../lib/db'
-import { PageHead, Card, Empty, toCSV } from '../components/ui'
+import { PageHead, Card, Empty, Tabs, toCSV } from '../components/ui'
 import { LeaveModal } from '../components/Modals'
+import { LeaveBalances, LeaveSetupModal } from '../components/LeaveBalances'
 import { LEAVE_TYPES, MONTHS, addMonths, fmtDate, leaveDaysInRange, monthRange, parts, iso, type LeaveRecord } from '../../supabase/functions/_shared/hr.ts'
 
 export default function Leave() {
@@ -17,6 +18,10 @@ export default function Leave() {
   useEffect(() => { if (params.get('add')) setAdd(true) }, [params])
   const [edit, setEdit] = useState<LeaveRecord | null>(null)
   const t = parts(today)
+  const tab = params.get('tab') === 'month' ? 'month' : 'balances'
+  const [year, setYear] = useState(t.y)
+  const setup = Number(params.get('setup')) || 0
+  const setSetup = (v: number) => { if (v) params.set('setup', String(v)); else params.delete('setup'); setParams(params, { replace: true }) }
   const [month, setMonth] = useState(iso(t.y, t.m, 1).slice(0, 7))
   const [y, m] = month.split('-').map(Number)
   const r = monthRange(y, m)
@@ -52,12 +57,15 @@ export default function Leave() {
 
   return (
     <>
-      <PageHead title="Leave & MC" sub="Record each application. The monthly summary builds itself." actions={<>
-        <button className="btn" onClick={exportCSV}><Download size={16} /> Export CSV</button>
-        {canPrint() && <button className="btn" onClick={() => window.print()}><Printer size={16} /> Print</button>}
+      <PageHead title="Leave & MC" sub="Record each application. Balances and the monthly summary update themselves." actions={<>
+        {tab === 'month' && <button className="btn" onClick={exportCSV}><Download size={16} /> Export CSV</button>}
+        {tab === 'month' && canPrint() && <button className="btn" onClick={() => window.print()}><Printer size={16} /> Print</button>}
         <button className="btn btn-primary" onClick={() => setAdd(true)}><Plus size={16} /> Record leave / MC</button>
       </>} />
 
+      <Tabs value={tab} onChange={(k) => setParams(k === 'month' ? { tab: k } : {}, { replace: true })} tabs={[{ key: 'balances', label: 'Balances' }, { key: 'month', label: 'By month' }]} />
+      <div className="tab-body">
+      {tab === 'balances' ? <LeaveBalances year={year} setYear={setYear} onSetup={() => setSetup(year)} /> : <>
       <div className="month-bar no-print">
         <button className="btn btn-sm" onClick={() => setMonth(addMonths(`${month}-01`, -1).slice(0, 7))}>‹</button>
         <input type="month" className="input input-sm" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
@@ -122,6 +130,9 @@ export default function Leave() {
           </table>
         )}
       </Card>
+      </>}
+      </div>
+      {setup > 0 && <LeaveSetupModal year={setup} onClose={() => setSetup(0)} />}
       {add && <LeaveModal onClose={() => { setAdd(false); if (params.get('add')) { params.delete('add'); setParams(params, { replace: true }) } }} />}
       {edit && <LeaveModal record={edit} onClose={() => setEdit(null)} />}
     </>
