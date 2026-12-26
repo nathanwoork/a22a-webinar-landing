@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { useData, useDownload, useToast } from '../lib/store'
 import { db } from '../lib/db'
-import { complianceFindings, deadlines, dutyState, DUTIES, RULES_CHECKED, type ComplianceCheck, type Finding, type Level } from '../lib/compliance'
+import { checkedFinding, complianceFindings, deadlines, findingKey, dutyState, DUTIES, RULES_CHECKED, type ComplianceCheck, type Finding, type Level } from '../lib/compliance'
 import { Badge, Card, PageHead, Stat, Tabs, toCSV } from '../components/ui'
 import { addDays, addMonths, buildICS, diffDays, fmtDate, iso, parts } from '../../supabase/functions/_shared/hr.ts'
 
@@ -11,16 +11,17 @@ const LEVEL: Record<Level, { label: string; tone: string }> = {
   fix: { label: 'Fix', tone: 'red' }, check: { label: 'Check', tone: 'amber' }, info: { label: 'Know', tone: 'blue' }, ok: { label: 'OK', tone: 'green' },
 }
 
-function FindingRow({ f }: { f: Finding }) {
+function FindingRow({ f, checked, onCheck }: { f: Finding; checked?: ComplianceCheck; onCheck: (on: boolean) => void }) {
   const [all, setAll] = useState(false)
   const list = all ? f.people : f.people.slice(0, 8)
   return (
     <li className="finding">
-      <Badge tone={LEVEL[f.level].tone}>{LEVEL[f.level].label}</Badge>
+      {checked ? <Badge tone="green">Checked</Badge> : <Badge tone={LEVEL[f.level].tone}>{LEVEL[f.level].label}</Badge>}
       <div className="grow">
         <h3>{f.title}{f.people.length > 0 && f.level !== 'ok' && ` (${f.people.length})`}</h3>
         <p>{f.why}{f.action && <> <strong>{f.action}</strong></>}</p>
         <p className="muted small">{f.law}</p>
+        {f.level === 'check' && <label className="check-line small"><input type="checkbox" checked={!!checked} onChange={(e) => onCheck(e.target.checked)} /> {checked ? `Checked ${fmtDate(checked.done_on)}. It opens again if the people on it change.` : 'I have checked this'}</label>}
         {list.length > 0 && (
           <div className="people-chips">
             {list.map((p) => <Link key={p.id} to={`/staff/${p.id}`}>{p.name}{p.note && <span className="muted"> · {p.note}</span>}</Link>)}
@@ -36,7 +37,10 @@ export default function Compliance() {
   const { staff, changes, leave, docs, checks, today, reload, settings } = useData()
   const toast = useToast()
   const download = useDownload()
-  const [tab, setTab] = useState<'staff' | 'deadlines' | 'duties'>('staff')
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('tab')
+  const tab = asked === 'deadlines' || asked === 'duties' ? asked : 'staff'
+  const setTab = (t: 'staff' | 'deadlines' | 'duties') => setParams({ tab: t }, { replace: true })
   const [busy, setBusy] = useState('')
   const findings = useMemo(() => complianceFindings({ staff, changes, leave, docs, today }), [staff, changes, leave, docs, today])
   const { y, m } = parts(today)
@@ -46,7 +50,7 @@ export default function Compliance() {
   const soon = open.filter((d) => d.date >= today && diffDays(today, d.date) <= 30)
   const duties = DUTIES.flatMap((g) => g.items)
   const confirmed = duties.filter((d) => dutyState(d.key, d.repeat, checks, today).current).length
-  const n = (l: Level) => findings.filter((f) => f.level === l).length
+  const n = (l: Level) => findings.filter((f) => f.level === l && !checkedFinding(f, checks)).length
 
   const run = async (key: string, job: () => Promise<unknown>) => {
     setBusy(key)
@@ -68,7 +72,7 @@ export default function Compliance() {
   return (
     <>
       <PageHead title="Compliance" sub={`Malaysian labour, tax and safety rules, checked against your records. Rules last checked ${fmtDate(RULES_CHECKED)}.`}
-        actions={<><Link className="btn" to="/guide">Read the rules</Link><button className="btn" onClick={exportCSV}><Download size={16} /> Export CSV</button></>} />
+        actions={<><Link className="btn" to="/todo?show=legal">See as to-dos</Link><Link className="btn" to="/guide">Read the rules</Link><button className="btn" onClick={exportCSV}><Download size={16} /> Export CSV</button></>} />
       <div className="stats">
         <Stat label="Points to fix" value={n('fix')} tone="amber" />
         <Stat label="Points to check" value={n('check')} tone="blue" />
@@ -76,7 +80,7 @@ export default function Compliance() {
         <Stat label="Company duties confirmed" value={`${confirmed} of ${duties.length}`} tone="green" />
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[{ key: 'staff', label: 'Staff records' }, { key: 'deadlines', label: 'Deadlines' }, { key: 'duties', label: 'Company duties' }]} />
-      {tab === 'staff' && <Card><ul className="findings">{findings.map((f) => <FindingRow key={f.key} f={f} />)}</ul></Card>}
+      {tab === 'staff' && <Card><ul className="findings">{findings.map((f) => <FindingRow key={f.key} f={f} checked={checkedFinding(f, checks)} onCheck={(on) => tick(findingKey(f), on)} />)}</ul></Card>}
       {tab === 'deadlines' && (
         <Card title="This month and the next six" action={<button className="btn btn-sm" onClick={exportICS}>Download calendar</button>}>
           <ul className="review-list">

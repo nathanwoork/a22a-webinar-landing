@@ -14,6 +14,8 @@ import { LETTER_TYPES, letterToHTML } from '../lib/templates'
 import { printLabel, usePrintLetter } from './Letters'
 import { JDBadge, JDBody, JDModal } from './JobDescriptions'
 import { ReviewRow } from './Review'
+import { TodoModal, TodoRow } from './Todo'
+import { setChecklistTask, useTodos } from '../lib/todos'
 import {
   staffStatus, currentPosition, currentSalary, probationEnd, serviceLabel, fmtDate, fmtMoney, addDays, addMonths, parts,
   nextAnniversary, between, diffDays, ONBOARDING_TASKS, TRACKED_DOCS, hasDocument, OFFBOARDING_TASKS, DOC_TYPES, LEAVE_TYPES, statutoryLeave,
@@ -25,26 +27,33 @@ type Tab = 'summary' | 'job' | 'checklist' | 'details' | 'documents' | 'pay' | '
 export default function StaffProfile() {
   const { id } = useParams()
   const { staff, review, today } = useData()
+  const { items } = useTodos()
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'summary')
   const [modal, setModal] = useState<string | null>(params.get('share') ? 'share' : null)
   const nav = useNavigate()
   const s = staff.find((x) => x.id === id)
 
+  // Links that point at another tab of the profile already on screen.
+  const asked = params.get('tab')
+  useEffect(() => { if (asked) setTab(asked as Tab) }, [asked, id])
+
   useEffect(() => { if (params.get('share')) { params.delete('share'); setParams(params, { replace: true }) } }, []) // eslint-disable-line
 
   if (!s) return <Empty title="Staff not found"><Link to="/staff">Back to staff list</Link></Empty>
   const st = staffStatus(s, today)
   const mine = review.filter((r) => r.staff_id === s.id && !r.done)
+  const tasks = items.filter((t) => t.staff_id === s.id && !t.done && t.source !== 'question')
 
   return (
     <>
       <button className="link back" onClick={() => nav(-1)}><ArrowLeft size={16} /> Back</button>
       <ProfileHeader s={s} setModal={setModal} />
       {mine.length > 0 && <div className="callout"><strong>To confirm</strong><ul className="review-list" style={{ paddingLeft: 0 }}>{mine.map((r) => <ReviewRow key={r.id} item={r} />)}</ul></div>}
+      {tasks.length > 0 && <Card title={`To-do (${tasks.length})`} action={<Link className="link small" to="/todo">See all to-dos</Link>}><ul className="review-list">{tasks.map((t) => <TodoRow key={t.id} t={t} onProfile />)}</ul></Card>}
       <Tabs<Tab>
         value={tab}
-        onChange={setTab}
+        onChange={(t) => { setTab(t); setParams({ tab: t }, { replace: true }) }}
         tabs={[
           { key: 'summary', label: 'Summary' },
           { key: 'job', label: 'Job description' },
@@ -67,6 +76,7 @@ export default function StaffProfile() {
         {tab === 'leave' && <LeaveTab s={s} />}
       </div>
 
+      {modal === 'todo' && <TodoModal staffId={s.id} onClose={() => setModal(null)} />}
       {modal === 'share' && <ShareFormModal staff={s} onClose={() => setModal(null)} />}
       {modal === 'confirm' && <ConfirmModal s={s} onClose={() => setModal(null)} />}
       {modal === 'extend' && <ExtendModal s={s} onClose={() => setModal(null)} />}
@@ -99,6 +109,7 @@ function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => voi
         </div>
       </div>
       <div className="profile-actions">
+        <button className="btn" onClick={() => setModal('todo')}><Plus size={16} /> Add to-do</button>
         {st === 'unclear' && <button className="btn btn-primary" onClick={stillHere}><BadgeCheck size={16} /> Still employed</button>}
         {(st === 'probation' || st === 'upcoming') && <>
           <button className="btn btn-primary" onClick={() => setModal('confirm')}><BadgeCheck size={16} /> Confirm</button>
@@ -200,14 +211,12 @@ function Summary({ s }: { s: Staff }) {
 // ---------- Checklist ----------
 
 function ChecklistTab({ s }: { s: Staff }) {
-  const { docs, reload } = useData()
+  const { docs, review, today, reload } = useData()
   const toast = useToast()
 
   const toggle = async (field: 'checklist' | 'offboarding', key: string, done: boolean) => {
-    const cur: Checklist = { ...(s[field] || {}) }
-    cur[key] = { ...(cur[key] || {}), done, date: done ? new Date().toISOString().slice(0, 10) : null }
     try {
-      await db.update<Staff>('staff', s.id, { [field]: cur } as Partial<Staff>)
+      await setChecklistTask(s, field, key, done, review, today)
       await reload()
     } catch (e) { toast((e as Error).message, 'error') }
   }
@@ -320,7 +329,7 @@ function Details({ s }: { s: Staff }) {
   }
   const del = async () => {
     if (!await askConfirm(`Permanently delete ${s.full_name} and all their records? To keep history for Form E, use "Record leaving" instead.`)) return
-    for (const t of ['salary_changes', 'leave_records', 'letters', 'staff_docs'] as const) {
+    for (const t of ['salary_changes', 'leave_records', 'letters', 'staff_docs', 'review_items', 'todos'] as const) {
       const rows = await db.list<{ id: string; file_path?: string }>(t, { staff_id: s.id })
       for (const r of rows) {
         if (r.file_path) await db.removeFile(r.file_path).catch(() => {})

@@ -70,6 +70,8 @@ export interface ReviewItem {
   detail?: string | null
   done: boolean
   answer?: string | null
+  /** Onboarding task this question is about. Ticking that task settles the question too. */
+  task?: string | null
   created_at?: string
 }
 
@@ -428,7 +430,7 @@ export function parseHolidays(text: string) {
 
 export type ReminderKind =
   | 'probation' | 'birthday' | 'anniversary' | 'rate_change' | 'cp22' | 'cp22a'
-  | 'onboarding' | 'form' | 'ea_form' | 'last_day' | 'joining' | 'contract' | 'compliance'
+  | 'onboarding' | 'form' | 'ea_form' | 'last_day' | 'joining' | 'contract' | 'compliance' | 'todo'
 
 export interface Reminder {
   id: string
@@ -455,6 +457,7 @@ export const REMINDER_LABEL: Record<ReminderKind, string> = {
   joining: 'Joining',
   contract: 'Contract ends',
   compliance: 'Deadline',
+  todo: 'To-do',
 }
 
 export function displayName(s: Staff) {

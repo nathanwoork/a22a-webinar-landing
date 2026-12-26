@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Home, Users, FileText, CalendarDays, BarChart3, Settings as Cog, Search, LogOut, TrendingUp, Menu, FlaskConical, Briefcase, Network, FolderCheck, ListChecks, Lock, Scale, BookOpen } from 'lucide-react'
+import { Home, Users, FileText, CalendarDays, BarChart3, Settings as Cog, Search, LogOut, TrendingUp, Menu, FlaskConical, Briefcase, Network, FolderCheck, ListChecks, Lock, Scale, BookOpen, SquareCheckBig } from 'lucide-react'
 import { useData } from '../lib/store'
 import { db } from '../lib/db'
+import { dueSoon, useTodos } from '../lib/todos'
 import { Avatar, StatusBadge } from './ui'
 import { currentPosition, staffStatus } from '../../supabase/functions/_shared/hr.ts'
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: Home, end: true },
+  { to: '/todo', label: 'To-do', icon: SquareCheckBig },
   { to: '/staff', label: 'Staff', icon: Users },
   { to: '/roles', label: 'Job descriptions', icon: Briefcase },
   { to: '/org', label: 'Team structure', icon: Network },
@@ -25,6 +27,8 @@ const NAV = [
 export default function Layout({ children, userEmail }: { children: ReactNode; userEmail?: string }) {
   const { settings, review } = useData()
   const open_ = review.filter((r) => !r.done).length
+  const { items, today } = useTodos()
+  const due = dueSoon(items, today).length
   const [open, setOpen] = useState(false)
   return (
     <div className="shell">
@@ -40,6 +44,7 @@ export default function Layout({ children, userEmail }: { children: ReactNode; u
           {NAV.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
               <Icon size={18} /> {label}
+              {to === '/todo' && due > 0 && <span className="nav-count" title="Due within 7 days or passed">{due}</span>}
               {to === '/review' && open_ > 0 && <span className="nav-count">{open_}</span>}
             </NavLink>
           ))}

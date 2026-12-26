@@ -4,7 +4,7 @@ import { DEFAULT_TEMPLATES } from './templates'
 import { claudeDB, claudeUse } from './claudeDb'
 import { DEFAULT_HOLIDAYS, type WorkWeek } from './workweek'
 
-export type Table = 'staff' | 'salary_changes' | 'leave_records' | 'staff_docs' | 'letters' | 'letter_templates' | 'admins' | 'job_descriptions' | 'review_items' | 'compliance_checks'
+export type Table = 'staff' | 'salary_changes' | 'leave_records' | 'staff_docs' | 'letters' | 'letter_templates' | 'admins' | 'job_descriptions' | 'review_items' | 'compliance_checks' | 'todos'
 
 export interface Settings {
   company_name: string

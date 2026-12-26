@@ -179,6 +179,15 @@ export function deadlines(from: string, to: string): Deadline[] {
   return out.filter((d) => d.date >= from && d.date <= to).sort((a, b) => a.date.localeCompare(b.date))
 }
 
+/** Ties a "checked" tick to the people it covered, so the point opens again when they change. */
+export function findingKey(f: Finding) {
+  let h = 5381
+  for (const c of f.people.map((p) => `${p.id}|${p.note || ''}`).sort().join()) h = (h * 33 + c.charCodeAt(0)) >>> 0
+  return `finding-${f.key}-${h.toString(36)}`
+}
+export const checkedFinding = (f: Finding, checks: ComplianceCheck[]) =>
+  f.level === 'check' ? checks.find((c) => c.key === findingKey(f)) : undefined
+
 export function deadlineReminders(checks: ComplianceCheck[], today: string, days: number): Reminder[] {
   const done = new Set(checks.map((c) => c.key))
   return deadlines(today, addDays(today, days)).filter((d) => !done.has(d.key)).map((d) => ({

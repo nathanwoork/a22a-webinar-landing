@@ -23,6 +23,7 @@ import DocTracker from './pages/DocTracker'
 import Review from './pages/Review'
 import Compliance from './pages/Compliance'
 import Guide from './pages/Guide'
+import Todo from './pages/Todo'
 import { ConfirmHost } from './components/confirm'
 import PublicForm from './pages/PublicForm'
 
@@ -56,6 +57,7 @@ function Admin() {
             <Route path="/org" element={<Org />} />
             <Route path="/documents" element={<DocTracker />} />
             <Route path="/review" element={<Review />} />
+            <Route path="/todo" element={<Todo />} />
             <Route path="/compliance" element={<Compliance />} />
             <Route path="/guide" element={<Guide />} />
             <Route path="/salary" element={<Salary />} />

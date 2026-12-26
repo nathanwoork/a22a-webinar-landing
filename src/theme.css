@@ -86,3 +86,8 @@ h1{font-size:26px;font-weight:600;letter-spacing:-.01em}
 .calc-result{font-size:26px;font-weight:600;margin:12px 0 4px;font-variant-numeric:tabular-nums}
 .warn-note{margin:0;padding:8px 12px;border-radius:8px;background:var(--amber-soft);color:var(--ink)}
 @media(max-width:620px){.finding{grid-template-columns:minmax(0,1fr);gap:6px}.when{max-width:8em}}
+/* To-do */
+.todo-auto{width:17px;flex-shrink:0;margin:3px 3px 0 4px;color:var(--muted)}
+.todo-links{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:4px;align-items:center}
+.check-line{display:flex;gap:8px;align-items:center;margin:6px 0}
+.check-line input{width:16px;height:16px;accent-color:var(--ink)}
