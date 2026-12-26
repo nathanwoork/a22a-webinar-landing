@@ -33,7 +33,7 @@ export function Badge({ children, tone = 'grey' }: { children: ReactNode; tone?:
   return <span className={`badge badge-${tone}`}>{children}</span>
 }
 
-const STATUS_TONE: Record<StaffStatus, string> = { upcoming: 'purple', probation: 'amber', confirmed: 'green', notice: 'red', left: 'grey' }
+const STATUS_TONE: Record<StaffStatus, string> = { upcoming: 'purple', probation: 'amber', confirmed: 'green', notice: 'red', left: 'grey', unclear: 'red' }
 export function StatusBadge({ status }: { status: StaffStatus }) {
   return <Badge tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>
 }
@@ -111,15 +111,6 @@ export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   let h = 0
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360
   return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.38, background: `hsl(${h} 70% 94%)`, color: `hsl(${h} 55% 35%)` }}>{initials || '?'}</span>
-}
-
-export function downloadFile(name: string, content: string, type = 'text/plain') {
-  const url = URL.createObjectURL(new Blob([content], { type }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export function toCSV(rows: (string | number | null | undefined)[][]) {

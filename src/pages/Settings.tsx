@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CalendarArrowDown, Download, Trash2, Plus, RotateCcw, Database, Mail } from 'lucide-react'
-import { useData, useToast } from '../lib/store'
+import { useData, useDownload, useToast } from '../lib/store'
+import { askConfirm } from '../components/confirm'
 import { db, getConnection, saveConnection, clearConnection, resetDemo, type Settings as S, type LetterTemplate } from '../lib/db'
-import { PageHead, Card, Field, Input, Textarea, Tabs, Badge, downloadFile } from '../components/ui'
+import { PageHead, Card, Field, Input, Textarea, Tabs, Badge } from '../components/ui'
+import { DEFAULT_HOLIDAYS } from '../lib/workweek'
 import { LETTER_TYPES, DEFAULT_TEMPLATES } from '../lib/templates'
 import { buildICS, calendarEvents } from '../../supabase/functions/_shared/hr.ts'
 
@@ -11,6 +13,7 @@ type Tab = 'company' | 'templates' | 'team' | 'reminders' | 'connection'
 
 export default function SettingsPage() {
   const [params] = useSearchParams()
+  const claude = db.mode === 'claude'
   const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'company')
   return (
     <>
@@ -18,9 +21,9 @@ export default function SettingsPage() {
       <Tabs<Tab> value={tab} onChange={setTab} tabs={[
         { key: 'company', label: 'Company' },
         { key: 'templates', label: 'Letter templates' },
-        { key: 'team', label: 'Team' },
-        { key: 'reminders', label: 'Calendar & email' },
-        { key: 'connection', label: 'Connection & backup' },
+        ...(claude ? [] : [{ key: 'team' as const, label: 'Team' }]),
+        { key: 'reminders', label: claude ? 'Calendar' : 'Calendar & email' },
+        { key: 'connection', label: claude ? 'Storage & backup' : 'Connection & backup' },
       ]} />
       <div className="tab-body">
         {tab === 'company' && <Company />}
@@ -42,6 +45,7 @@ function Company() {
     try { await db.saveSettings(f); await reload(); toast('Settings saved') } catch (e) { toast((e as Error).message, 'error') }
   }
   return (
+    <>
     <Card title="Company details (used on letters)">
       <div className="form-grid">
         <Field label="Company name"><Input value={f.company_name} onChange={set('company_name')} /></Field>
@@ -55,6 +59,20 @@ function Company() {
       </div>
       <div className="form-actions"><button className="btn btn-primary" onClick={save}>Save</button></div>
     </Card>
+    <Card title="Working days & public holidays">
+      <p className="muted small" style={{ marginTop: 0 }}>Leave days skip rest days and the holidays below. When a holiday falls on a Sunday, the next working day counts as the holiday. Dates the government marks as subject to change may move, so edit them here.</p>
+      <div className="form-grid">
+        <Field label="Usual work week">
+          <select className="input" value={f.work_week} onChange={(e) => setF({ ...f, work_week: e.target.value as S['work_week'] })}>
+            <option value="5">5 days (Mon to Fri)</option><option value="5.5">5.5 days (Saturday is half a day)</option><option value="6">6 days (Mon to Sat)</option>
+          </select>
+        </Field>
+        <Field label="Departments working Mon to Sat" hint="Separate with commas, spelled as on staff profiles"><Input value={f.six_day_departments} onChange={set('six_day_departments')} placeholder="Site Supervision, Factory" /></Field>
+        <Field label="Public holidays: one per line, date then name" wide><Textarea rows={10} value={f.holidays} onChange={set('holidays')} /></Field>
+      </div>
+      <div className="form-actions"><button className="btn" onClick={() => setF({ ...f, holidays: DEFAULT_HOLIDAYS })}>Reset to Kuala Lumpur 2026–2027</button><button className="btn btn-primary" onClick={save}>Save</button></div>
+    </Card>
+    </>
   )
 }
 
@@ -73,9 +91,9 @@ function Templates() {
     await reload()
     toast('Template saved')
   }
-  const restore = () => {
+  const restore = async () => {
     const d = DEFAULT_TEMPLATES.find((x) => x.letter_type === t?.letter_type)
-    if (d && confirm('Replace with the original wording?')) { setBody(d.body); setName(d.name) }
+    if (d && await askConfirm('Replace with the original wording?')) { setBody(d.body); setName(d.name) }
   }
   return (
     <div className="tpl-layout">
@@ -113,7 +131,7 @@ function Team() {
   }
   const del = async (id: string, em: string) => {
     if (admins.length <= 1) return toast('Keep at least one admin', 'error')
-    if (!confirm(`Remove ${em}? They will lose access immediately.`)) return
+    if (!await askConfirm(`Remove ${em}? They will lose access immediately.`)) return
     await db.remove('admins', id)
     load()
   }
@@ -135,8 +153,9 @@ function Team() {
 function Reminders() {
   const { staff, changes, today, settings, reload } = useData()
   const toast = useToast()
+  const download = useDownload()
   const [digest, setDigest] = useState(settings.digest_email)
-  const exportICS = () => downloadFile('midor-hr-reminders.ics', buildICS(calendarEvents(staff, changes, today), `${settings.company_name} HR`), 'text/calendar')
+  const exportICS = () => download('midor-hr-reminders.ics', buildICS(calendarEvents(staff, changes, today), `${settings.company_name} HR`), 'text/calendar')
   const conn = getConnection()
   const feedUrl = conn && settings.calendar_token ? `${conn.url.replace(/\/$/, '')}/functions/v1/calendar-feed?token=${settings.calendar_token}` : ''
   const newFeed = async () => {
@@ -174,7 +193,7 @@ function Reminders() {
           </>
         )}
       </Card>
-      <Card title="Email reminders">
+      {db.mode !== 'claude' && <Card title="Email reminders">
         <p>A weekly email listing everything due in the next 30 days: probation, birthdays, anniversaries, CP22/CP22A, rate changes and missing forms.</p>
         <Field label="Send reminder emails to" hint="Separate several emails with commas">
           <Input value={digest} onChange={(e) => setDigest(e.target.value)} placeholder="you@company.com" />
@@ -186,14 +205,15 @@ function Reminders() {
         <p className="muted small" style={{ marginTop: 12 }}>
           {db.mode === 'demo' ? <Badge tone="amber">Needs Supabase</Badge> : null} The email is sent by the <code>reminder-digest</code> function. It needs a free Resend account; the one-time setup is in the README, section "Email reminders".
         </p>
-      </Card>
+      </Card>}
     </div>
   )
 }
 
 function Connection() {
   const toast = useToast()
-  const { staff, changes, leave, docs, letters, templates, settings } = useData()
+  const { staff, changes, leave, docs, letters, templates, jds, review, settings } = useData()
+  const download = useDownload()
   const conn = getConnection()
   const [url, setUrl] = useState(conn?.source === 'browser' ? conn.url : '')
   const [key, setKey] = useState(conn?.source === 'browser' ? conn.key : '')
@@ -203,7 +223,20 @@ function Connection() {
     saveConnection(url, key)
     location.reload()
   }
-  const backup = () => downloadFile(`midor-hr-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exported_at: new Date().toISOString(), settings, staff, salary_changes: changes, leave_records: leave, staff_docs: docs, letters, letter_templates: templates }, null, 2), 'application/json')
+  const backup = () => download(`midor-hr-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exported_at: new Date().toISOString(), settings, staff, salary_changes: changes, leave_records: leave, staff_docs: docs, letters, letter_templates: templates, job_descriptions: jds, review_items: review }, null, 2), 'application/json')
+
+  if (db.mode === 'claude') return (
+    <div className="grid-2">
+      <Card title={<>Storage <Badge tone="green">Private</Badge></>}>
+        <p>Staff records are kept in this page's own private database on claude.ai, not in the page's code. Only the owner, and anyone the owner invites as an Editor, can read or change them.</p>
+        <p className="muted small">Files such as ICs and signed letters stay in the staff folder on the office PC. This page records only their names.</p>
+      </Card>
+      <Card title="Backup">
+        <p>Download everything (staff, pay changes, leave, letters, job descriptions, settings) as one file. It contains personal data, so keep it somewhere safe.</p>
+        <button className="btn" onClick={backup}><Download size={16} /> Download backup</button>
+      </Card>
+    </div>
+  )
 
   return (
     <div className="grid-2">
@@ -233,7 +266,7 @@ function Connection() {
         {db.mode === 'demo' && <>
           <hr />
           <p className="muted small">Reset the demo to fresh sample data.</p>
-          <button className="btn btn-danger" onClick={() => { if (confirm('Erase demo data and reload sample data?')) { resetDemo(); location.reload() } }}><RotateCcw size={16} /> Reset demo data</button>
+          <button className="btn btn-danger" onClick={async () => { if (await askConfirm('Erase demo data and reload sample data?')) { resetDemo(); location.reload() } }}><RotateCcw size={16} /> Reset demo data</button>
         </>}
       </Card>
     </div>

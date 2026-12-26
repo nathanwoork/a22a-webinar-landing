@@ -10,7 +10,7 @@ export default function StaffNew() {
   const nav = useNavigate()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
-  const [sendForm, setSendForm] = useState(true)
+  const [sendForm, setSendForm] = useState(db.mode !== 'claude')
   const [f, setF] = useState({
     full_name: '', preferred_name: '', ic_no: '', email: '', phone: '', position: '', department: '',
     employment_type: 'Permanent', join_date: today, probation_months: String(settings.default_probation || 3), starting_salary: '', notes: '',
@@ -53,7 +53,7 @@ export default function StaffNew() {
 
   return (
     <>
-      <PageHead title="Add new staff" sub="Create the profile now. The new hire can fill in the rest through the employment form link." />
+      <PageHead title="Add new staff" sub={db.mode === 'claude' ? 'Create the profile, then fill in the rest on the Details tab.' : 'Create the profile now. The new hire can fill in the rest through the employment form link.'} />
       <form onSubmit={save}>
         <Card title="Basic details">
           <div className="form-grid">
@@ -84,12 +84,12 @@ export default function StaffNew() {
             <Field label="Notes" wide><Textarea value={f.notes} onChange={set('notes')} /></Field>
           </div>
         </Card>
-        <Card>
+        {db.mode !== 'claude' && <Card>
           <label className="check big">
             <input type="checkbox" checked={sendForm} onChange={(e) => setSendForm(e.target.checked)} />
             <span><strong>Create an employment form link</strong><br /><span className="muted small">You'll get a private link to send by WhatsApp or email. The new hire fills in their personal, bank, EPF/SOCSO and tax details, and uploads their IC, resume, certificates and TP3.</span></span>
           </label>
-        </Card>
+        </Card>}
         <div className="form-actions">
           <button type="button" className="btn" onClick={() => nav(-1)}>Cancel</button>
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Create profile'}</button>

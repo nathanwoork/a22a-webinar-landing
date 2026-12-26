@@ -50,5 +50,21 @@ export function demoData() {
     { id: id(), staff_id: S.wei, letter_type: 'increment', title: 'Salary Increment Letter', content: 'Sample increment letter (demo).', issued_date: thisMonth(1), created_at: now },
   ]
 
-  return { staff, salary_changes, leave_records, letters, staff_docs: [], admins: [] }
+  // Extra details so the newer pages have something to show
+  const more: Record<string, object> = {
+    [S.wei]: { reports_to: 'Nur Aisyah binti Rahman' },
+    [S.farid]: { reports_to: 'Nur Aisyah binti Rahman' },
+    [S.kumar]: { reports_to: 'Nur Aisyah binti Rahman', allowances: 'Petrol RM200 a month' },
+    [S.jason]: { reports_to: 'Lim Mei Xuan' },
+    [S.ravi]: { employment_type: 'Contract', contract_end: addDays(t, 45), folder: { path: 'Sample folder\\Ravi', files: [{ name: 'IC.pdf', kind: 'ic' }, { name: 'Resume.pdf', kind: 'resume' }] } },
+  }
+  const job_descriptions = [
+    { id: id(), title: 'Account Assistant', department: 'Finance', reports_to: 'Finance Manager', summary: 'Keeps day-to-day accounts accurate and up to date.', responsibilities: ['Post supplier invoices and payments', 'Reconcile bank accounts every month', 'File vouchers and receipts'], requirements: ['Diploma in accounting or similar'], source_type: 'file', source: 'Sample job description', reviewed: true, created_at: now },
+    { id: id(), title: 'Sales Executive', department: 'Sales', reports_to: 'Sales Manager', summary: 'Finds and looks after customers.', responsibilities: ['Follow up enquiries within one working day', 'Prepare quotations', 'Visit customers and record outcomes'], requirements: [], source_type: 'draft', source: 'Sample draft', reviewed: false, created_at: now },
+  ]
+  const review_items = [
+    { id: id(), staff_id: S.mei, question: 'Certificate copy is missing. Has it been handed in?', done: false, created_at: now },
+  ]
+
+  return { staff: staff.map((s) => ({ ...s, ...more[s.id] })), salary_changes, leave_records, letters, staff_docs: [], admins: [], job_descriptions, review_items }
 }

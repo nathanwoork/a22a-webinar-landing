@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Home, Users, FileText, CalendarDays, BarChart3, Settings as Cog, Search, LogOut, TrendingUp, Menu, FlaskConical } from 'lucide-react'
+import { Home, Users, FileText, CalendarDays, BarChart3, Settings as Cog, Search, LogOut, TrendingUp, Menu, FlaskConical, Briefcase, Network, FolderCheck, ListChecks, Lock } from 'lucide-react'
 import { useData } from '../lib/store'
 import { db } from '../lib/db'
 import { Avatar, StatusBadge } from './ui'
@@ -9,15 +9,20 @@ import { currentPosition, staffStatus } from '../../supabase/functions/_shared/h
 const NAV = [
   { to: '/', label: 'Dashboard', icon: Home, end: true },
   { to: '/staff', label: 'Staff', icon: Users },
+  { to: '/roles', label: 'Job descriptions', icon: Briefcase },
+  { to: '/org', label: 'Team structure', icon: Network },
   { to: '/salary', label: 'Increments', icon: TrendingUp },
   { to: '/letters', label: 'Letters', icon: FileText },
   { to: '/leave', label: 'Leave & MC', icon: CalendarDays },
+  { to: '/documents', label: 'Documents', icon: FolderCheck },
   { to: '/reports', label: 'Reports', icon: BarChart3 },
+  { to: '/review', label: 'To confirm', icon: ListChecks },
   { to: '/settings', label: 'Settings', icon: Cog },
 ]
 
 export default function Layout({ children, userEmail }: { children: ReactNode; userEmail?: string }) {
-  const { settings } = useData()
+  const { settings, review } = useData()
+  const open_ = review.filter((r) => !r.done).length
   const [open, setOpen] = useState(false)
   return (
     <div className="shell">
@@ -33,6 +38,7 @@ export default function Layout({ children, userEmail }: { children: ReactNode; u
           {NAV.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
               <Icon size={18} /> {label}
+              {to === '/review' && open_ > 0 && <span className="nav-count">{open_}</span>}
             </NavLink>
           ))}
         </nav>
@@ -40,6 +46,7 @@ export default function Layout({ children, userEmail }: { children: ReactNode; u
           {db.mode === 'demo' && (
             <NavLink to="/settings?tab=connection" className="demo-pill"><FlaskConical size={14} /> Demo mode — sample data</NavLink>
           )}
+          {db.mode === 'claude' && <NavLink to="/settings?tab=connection" className="small"><Lock size={13} /> Private storage</NavLink>}
           {userEmail && db.mode === 'supabase' && (
             <button className="nav-link" onClick={() => db.signOut()} title={userEmail}><LogOut size={18} /> Sign out</button>
           )}

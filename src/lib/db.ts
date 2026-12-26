@@ -1,8 +1,10 @@
 import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js'
 import { demoData } from './demo'
 import { DEFAULT_TEMPLATES } from './templates'
+import { claudeDB, claudeUse } from './claudeDb'
+import { DEFAULT_HOLIDAYS, type WorkWeek } from './workweek'
 
-export type Table = 'staff' | 'salary_changes' | 'leave_records' | 'staff_docs' | 'letters' | 'letter_templates' | 'admins'
+export type Table = 'staff' | 'salary_changes' | 'leave_records' | 'staff_docs' | 'letters' | 'letter_templates' | 'admins' | 'job_descriptions' | 'review_items'
 
 export interface Settings {
   company_name: string
@@ -14,6 +16,11 @@ export interface Settings {
   signatory_title: string
   default_probation: number
   digest_email: string
+  work_week: WorkWeek
+  /** Comma-separated departments that work Monday to Saturday. */
+  six_day_departments: string
+  /** One "YYYY-MM-DD name" per line. */
+  holidays: string
   calendar_token?: string
 }
 
@@ -27,6 +34,9 @@ export const DEFAULT_SETTINGS: Settings = {
   signatory_title: 'Human Resources',
   default_probation: 3,
   digest_email: '',
+  work_week: '5',
+  six_day_departments: '',
+  holidays: DEFAULT_HOLIDAYS,
 }
 
 export interface LetterTemplate { id: string; letter_type: string; name: string; body: string }
@@ -51,7 +61,22 @@ const store = {
 
 const LS_CONN = 'midor.connection'
 
-export function getConnection(): { url: string; key: string; source: 'env' | 'browser' } | null {
+/** Only the anon/publishable key may ever travel in a link. */
+export function isPublicKey(key: string) {
+  if (/^sb_publishable_/.test(key)) return true
+  try {
+    const part = key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    return JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, '='))).role === 'anon'
+  } catch { return false }
+}
+
+export function getConnection(): { url: string; key: string; source: 'env' | 'browser' | 'link' } | null {
+  // An employment-form link can carry the project address, so it opens on a new hire's phone.
+  try {
+    const m = location.hash.match(/^#\/form\/[^?]+\?(?:.*&)?c=([^&]+)/)
+    const c = m && JSON.parse(atob(decodeURIComponent(m[1])))
+    if (c?.u && c?.k && isPublicKey(c.k)) return { url: c.u, key: c.k, source: 'link' }
+  } catch { /* ignore */ }
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
   if (url && key) return { url, key, source: 'env' }
@@ -73,7 +98,7 @@ export function clearConnection() {
 // ---------- Interface ----------
 
 export interface DB {
-  mode: 'demo' | 'supabase'
+  mode: 'demo' | 'supabase' | 'claude'
   list<T>(table: Table, eq?: Record<string, unknown>): Promise<T[]>
   get<T>(table: Table, id: string): Promise<T | null>
   insert<T>(table: Table, row: Partial<T>): Promise<T>
@@ -81,6 +106,8 @@ export interface DB {
   remove(table: Table, id: string): Promise<void>
   getSettings(): Promise<Settings>
   saveSettings(s: Settings): Promise<void>
+  /** Calls back when rows change in another tab or device. */
+  subscribe?(cb: () => void): () => void
   upload(path: string, file: File): Promise<string>
   fileUrl(path: string): Promise<string>
   removeFile(path: string): Promise<void>
@@ -339,5 +366,17 @@ export function resetDemo() {
   store.removeItem(LS_DATA)
 }
 
-const conn = getConnection()
-export const db: DB = conn ? supabaseDB(conn.url, conn.key) : demoDB()
+export let db: DB
+
+/** Picks the storage for this build. Call once before rendering. */
+export async function initDB() {
+  if (import.meta.env.VITE_STORAGE === 'claude') {
+    const store = await claudeUse<Parameters<typeof claudeDB>[0]>('db', 20_000)
+    // Never fall back to sample data here: it could be mistaken for the real staff list.
+    if (!store) throw new Error('The private staff storage could not be opened. Check that you are signed in to claude.ai, then reload the page.')
+    db = claudeDB(store)
+    return
+  }
+  const conn = getConnection()
+  db = conn ? supabaseDB(conn.url, conn.key) : demoDB()
+}

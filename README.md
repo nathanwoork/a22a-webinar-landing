@@ -12,6 +12,11 @@ One place to track every staff member, from offer letter to CP22A.
 - **Documents**: IC, resume, certificates, TP3, contract, and **EA forms by year**.
 - **Search any staff member** (press `/`) to see their full timeline: joined → confirmed → increments/promotions → letters → left.
 - **Form E report**: employees at 1 Jan, joined and left during the year, and employees at 31 Dec, with name lists, monthly headcount and a CSV export.
+- **Job descriptions**: one per role, matched to staff by title or linked on the profile. Each is marked as taken from a company file or as a draft to review.
+- **Team structure**: staff by department and by reporting line.
+- **Document tracker**: which papers are on file for each person, with a CSV export.
+- **To confirm**: a list of questions the staff records don't settle. People whose status is unclear are left out of headcounts until settled.
+- **Public holidays and work weeks**: leave days skip public holidays and rest days, with a six-day week for the departments you choose in Settings.
 - **Calendar & email**: add reminders to Google Calendar (one-off or a self-updating feed), and get a weekly reminder email.
 
 The app opens in **demo mode** with sample staff, so you can try everything straight away. Demo data stays in your browser only.
@@ -95,6 +100,16 @@ The dashboard already shows every reminder. To also get a weekly email:
 | Onboarding / offboarding checklist items | `ONBOARDING_TASKS`, `OFFBOARDING_TASKS` in `supabase/functions/_shared/hr.ts` |
 | Reminder rules (probation, CP22 30-day rule, EA deadline…) | `computeReminders` in `supabase/functions/_shared/hr.ts` |
 | Colours | CSS variables at the top of `src/styles.css` |
+
+## Upgrading an existing database
+
+Run the whole of `supabase/schema.sql` again. It only adds what is missing, including the job description and review tables.
+
+## Private claude.ai version
+
+`VITE_STORAGE=claude npm run build` makes a build that keeps its records in the private storage of a claude.ai artifact instead of Supabase. File uploads, employment form links and email reminders need the Supabase version.
+
+**Never commit staff records to this repository.** It is public, and its history is permanent. Records belong only in the database.
 
 ## Development
 

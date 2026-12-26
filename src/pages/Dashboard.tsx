@@ -11,7 +11,7 @@ import {
 
 export const KIND_ICON: Record<ReminderKind, typeof Users> = {
   probation: Hourglass, birthday: Cake, anniversary: Award, rate_change: TrendingUp, cp22: Receipt, cp22a: Receipt,
-  onboarding: ClipboardList, form: Mail, ea_form: FileText, last_day: LogOut, joining: UserPlus,
+  onboarding: ClipboardList, form: Mail, ea_form: FileText, last_day: LogOut, joining: UserPlus, contract: FileText,
 }
 
 export function gcalLink(r: { title: string; date: string; detail?: string }) {
@@ -22,7 +22,7 @@ export function gcalLink(r: { title: string; date: string; detail?: string }) {
 }
 
 export default function Dashboard() {
-  const { staff, changes, leave, docs, today, reload } = useData()
+  const { staff, changes, leave, docs, review, jds, today, reload } = useData()
   const toast = useToast()
   const { y, m } = parts(today)
   const [horizon, setHorizon] = useState(30)
@@ -30,8 +30,12 @@ export default function Dashboard() {
   const [rateMonth, setRateMonth] = useState<'this' | 'next'>('this')
 
   const active = staff.filter((s) => isActive(s, today))
+  const unclear = staff.filter((s) => s.status_unclear)
+  const openReview = review.filter((r) => !r.done).length
+  const draftJds = jds.filter((j) => j.source_type === 'draft' && !j.reviewed).length
+  const depts = Object.entries(active.reduce<Record<string, number>>((n, s) => { const d = s.department || 'No department'; n[d] = (n[d] || 0) + 1; return n }, {})).sort((a, b) => b[1] - a[1])
   const probation = staff.filter((s) => staffStatus(s, today) === 'probation')
-  const joinedYear = staff.filter((s) => parts(s.join_date).y === y && s.join_date <= today)
+  const joinedYear = staff.filter((s) => !s.status_unclear && parts(s.join_date).y === y && s.join_date <= today)
   const leftYear = staff.filter((s) => s.end_date && parts(s.end_date).y === y && s.end_date < today)
 
   const reminders = useMemo(() => computeReminders(staff, changes, docs, today, horizon), [staff, changes, docs, today, horizon])
@@ -64,13 +68,14 @@ export default function Dashboard() {
   // Celebrations this month
   const thisMonth = monthRange(y, m)
   const celebrations = staff
-    .filter((s) => staffStatus(s, today) !== 'left')
+    .filter((s) => isActive(s, today))
     .flatMap((s) => {
       const out: { s: typeof s; kind: 'birthday' | 'anniversary'; date: string; label: string }[] = []
       if (s.dob) {
         const b = nextAnniversary(s.dob, thisMonth.from)
         if (b <= thisMonth.to) out.push({ s, kind: 'birthday', date: b, label: `Turns ${parts(b).y - parts(s.dob).y}` })
       }
+      if (!s.join_date) return out
       const a = nextAnniversary(s.join_date, thisMonth.from)
       const yrs = parts(a).y - parts(s.join_date).y
       if (a <= thisMonth.to && yrs >= 1) out.push({ s, kind: 'anniversary', date: a, label: `${yrs} year${yrs > 1 ? 's' : ''} of service` })
@@ -98,8 +103,15 @@ export default function Dashboard() {
         </>}
       />
 
+      {(openReview > 0 || draftJds > 0) && (
+        <div className="callout"><strong>Before you rely on these records</strong><ul>
+          {openReview > 0 && <li><Link to="/review">{openReview} details to confirm</Link> that the staff files don't settle.</li>}
+          {draftJds > 0 && <li><Link to="/roles">{draftJds} job descriptions are drafts</Link> waiting for your review.</li>}
+        </ul></div>
+      )}
+
       <div className="stats">
-        <Stat label="Active staff" value={active.length} icon={<Users size={20} />} tone="blue" />
+        <Stat label="Active staff" value={active.length} hint={unclear.length ? `Plus ${unclear.length} to confirm` : undefined} icon={<Users size={20} />} tone="blue" />
         <Stat label="On probation" value={probation.length} icon={<Hourglass size={20} />} tone="amber" />
         <Stat label={`Joined in ${y}`} value={joinedYear.length} icon={<UserPlus size={20} />} tone="green" />
         <Stat label={`Left in ${y}`} value={leftYear.length} icon={<UserMinus size={20} />} tone="grey" />
@@ -142,7 +154,7 @@ export default function Dashboard() {
           {rateChanges.length === 0 ? (
             <Empty title={`No rate changes effective in ${MONTHS[rm - 1]}`}>Record increments in <Link to="/salary">Increments</Link>.</Empty>
           ) : (
-            <table className="table compact">
+            <div className="table-wrap"><table className="table compact">
               <thead><tr><th>Staff</th><th>Old → New</th><th>Effective</th><th title="Payroll updated">Payroll</th></tr></thead>
               <tbody>
                 {rateChanges.map((c) => {
@@ -152,14 +164,18 @@ export default function Dashboard() {
                       <td><Link to={`/staff/${c.staff_id}`}>{s?.preferred_name || s?.full_name}</Link><div className="muted small">{c.change_type}{c.signed_date ? ` · signed ${fmtDate(c.signed_date)}` : ''}</div></td>
                       <td className="nowrap">{fmtMoney(c.old_salary)} → <strong>{fmtMoney(c.new_salary)}</strong></td>
                       <td className="nowrap">{fmtDate(c.effective_date)}</td>
-                      <td><label className="check"><input type="checkbox" checked={c.payroll_updated} onChange={() => togglePayroll(c)} /> {c.payroll_updated ? 'Done' : 'To do'}</label></td>
+                      <td><label className="check"><input type="checkbox" checked={!!c.payroll_updated} onChange={() => togglePayroll(c)} /> {c.payroll_updated ? 'Done' : c.payroll_updated === null ? 'Not known' : 'To do'}</label></td>
                     </tr>
                   )
                 })}
               </tbody>
-            </table>
+            </table></div>
           )}
         </Card>
+
+        {depts.length > 0 && <Card title="Headcount by department" action={<Link to="/org" className="link">Team structure →</Link>}>
+          <div className="mw-rows">{depts.map(([d, n]) => <div className="mw-row" key={d}><span className="mw-lab">{d}</span><span className="mw-track"><span className="mw-fill mw-y" style={{ width: `${(n / depts[0][1]) * 100}%` }} /></span><span className="mw-val">{n}</span></div>)}</div>
+        </Card>}
 
         <Card title={`Celebrations in ${MONTHS[m - 1]}`}>
           {celebrations.length === 0 ? <Empty title="No birthdays or anniversaries this month" /> : (

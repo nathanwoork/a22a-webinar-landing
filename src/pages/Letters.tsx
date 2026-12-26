@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Printer, Save, FileText, Wand2 } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
+import { canPrint, saveFile } from '../lib/browser'
 import { db, type Settings } from '../lib/db'
 import { PageHead, Card, Field, Input, Select, Textarea, Empty, Modal } from '../components/ui'
 import { LETTER_TYPES, fillTemplate, placeholders, letterToHTML, PLACEHOLDER_LABELS, PLACEHOLDER_DEFAULTS } from '../lib/templates'
@@ -9,14 +10,11 @@ import { currentPosition, currentSalary, fmtLongDate, fmtMoney, fmtDate, probati
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-export function printLetter(content: string, s: Settings) {
-  const w = window.open('', '_blank')
-  if (!w) return alert('Please allow pop-ups to print letters.')
-  w.document.write(`<!doctype html><html><head><title>Letter</title><style>
+const letterPage = (content: string, s: Settings) => `<!doctype html><html><head><title>Letter</title><style>
     @page { size: A4; margin: 18mm 20mm; }
     body { font-family: Georgia, 'Times New Roman', serif; font-size: 11.5pt; line-height: 1.55; color: #111; max-width: 170mm; margin: 0 auto; }
-    .lh { border-bottom: 2px solid #1e3a8a; padding-bottom: 10px; margin-bottom: 24px; }
-    .lh h1 { font-family: Arial, sans-serif; font-size: 17pt; margin: 0; color: #1e3a8a; letter-spacing: .3px; }
+    .lh { border-bottom: 2px solid #1c1a1a; padding-bottom: 10px; margin-bottom: 24px; }
+    .lh h1 { font-family: Arial, sans-serif; font-size: 17pt; margin: 0; color: #1c1a1a; letter-spacing: .3px; }
     .lh .reg { font-size: 9pt; color: #555; font-family: Arial, sans-serif; }
     .lh .addr { font-size: 9pt; color: #444; font-family: Arial, sans-serif; white-space: pre-line; margin-top: 2px; }
     p { margin: 0 0 11px; } hr { border: 0; border-top: 1px dashed #999; margin: 28px 0 16px; break-before: auto; }
@@ -24,9 +22,24 @@ export function printLetter(content: string, s: Settings) {
     <div class="lh"><h1>${esc(s.company_name)}</h1>${s.company_reg ? `<div class="reg">${esc(s.company_reg)}</div>` : ''}<div class="addr">${esc([s.company_address, [s.company_phone, s.company_email].filter(Boolean).join(' · ')].filter(Boolean).join('\n'))}</div></div>
     ${letterToHTML(content)}
     <script>window.onload = () => { window.print() }</script>
-  </body></html>`)
-  w.document.close()
+  </body></html>`
+
+/** Opens the print dialog, or saves a print-ready page where pop-ups are blocked (claude.ai). */
+export function usePrintLetter() {
+  const toast = useToast()
+  return async (content: string, s: Settings, name = 'letter') => {
+    if (!canPrint()) {
+      const file = `${name.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase()}.html`
+      toast(await saveFile(file, letterPage(content, s), 'text/html') ? 'Saved. Open the file to print it or save it as PDF.' : 'The letter was not saved.')
+      return
+    }
+    const w = window.open('', '_blank')
+    if (!w) return toast('Please allow pop-ups to print letters.', 'error')
+    w.document.write(letterPage(content, s))
+    w.document.close()
+  }
 }
+export const printLabel = () => (canPrint() ? 'Print / Save PDF' : 'Download to print')
 
 function autoValues(s: Staff | undefined, settings: Settings, ctx: { changes: Parameters<typeof currentSalary>[1]; today: string; letters: Letter[] }) {
   const { today, changes } = ctx
@@ -63,6 +76,7 @@ function autoValues(s: Staff | undefined, settings: Settings, ctx: { changes: Pa
 export default function Letters() {
   const { staff, templates, settings, changes, letters, today, reload } = useData()
   const toast = useToast()
+  const printLetter = usePrintLetter()
   const [params] = useSearchParams()
   const [sid, setSid] = useState(params.get('staff') || '')
   const [type, setType] = useState(params.get('type') || '')
@@ -105,7 +119,7 @@ export default function Letters() {
       }
       await reload()
       toast('Letter saved to staff profile')
-      if (print) printLetter(text, settings)
+      if (print) await printLetter(text, settings, `${tpl.name} ${s.full_name}`)
       setText('')
     } catch (e) { toast((e as Error).message, 'error') }
   }
@@ -170,9 +184,9 @@ export default function Letters() {
                 </div>
               </div>
               <div className="form-actions">
-                <button className="btn" onClick={() => printLetter(text, settings)}><Printer size={16} /> Print only</button>
+                <button className="btn" onClick={() => printLetter(text, settings, `${tpl?.name} ${s?.full_name}`)}><Printer size={16} /> {canPrint() ? 'Print only' : 'Download only'}</button>
                 <button className="btn" onClick={() => save(false)}><Save size={16} /> Save to profile</button>
-                <button className="btn btn-primary" onClick={() => save(true)}><Printer size={16} /> Save & print / PDF</button>
+                <button className="btn btn-primary" onClick={() => save(true)}><Printer size={16} /> {canPrint() ? 'Save & print / PDF' : 'Save & download'}</button>
               </div>
             </>
           )}
@@ -194,7 +208,7 @@ export default function Letters() {
                   <td className="nowrap">{fmtDate(l.issued_date)}</td>
                   <td><Link to={`/staff/${l.staff_id}`} onClick={(e) => e.stopPropagation()}>{byId.get(l.staff_id)?.full_name || '—'}</Link></td>
                   <td>{label(l.letter_type)}</td>
-                  <td><button className="icon-btn" onClick={(e) => { e.stopPropagation(); printLetter(l.content, settings) }} title="Print"><Printer size={14} /></button></td>
+                  <td><button className="icon-btn" onClick={(e) => { e.stopPropagation(); printLetter(l.content, settings, `${l.title} ${byId.get(l.staff_id)?.full_name || ''}`) }} title="Print"><Printer size={14} /></button></td>
                 </tr>
               ))}
             </tbody>
@@ -202,7 +216,7 @@ export default function Letters() {
         )}
       </Card>
       {view && (
-        <Modal title={`${view.title} · ${byId.get(view.staff_id)?.full_name || ''}`} onClose={() => setView(null)} wide footer={<button className="btn btn-primary" onClick={() => printLetter(view.content, settings)}><Printer size={16} /> Print / Save PDF</button>}>
+        <Modal title={`${view.title} · ${byId.get(view.staff_id)?.full_name || ''}`} onClose={() => setView(null)} wide footer={<button className="btn btn-primary" onClick={() => printLetter(view.content, settings, `${view.title} ${byId.get(view.staff_id)?.full_name || ''}`)}><Printer size={16} /> {printLabel()}</button>}>
           <div className="letter-paper" dangerouslySetInnerHTML={{ __html: letterToHTML(view.content) }} />
         </Modal>
       )}

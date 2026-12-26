@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import './styles.css'
-import { db } from './lib/db'
+import './theme.css'
+import { db, initDB } from './lib/db'
 import { DataProvider, ToastProvider, useData } from './lib/store'
 import Layout from './components/Layout'
 import Login from './pages/Login'
@@ -16,6 +17,11 @@ import Letters from './pages/Letters'
 import Leave from './pages/Leave'
 import Reports from './pages/Reports'
 import SettingsPage from './pages/Settings'
+import JobDescriptions from './pages/JobDescriptions'
+import Org from './pages/Org'
+import DocTracker from './pages/DocTracker'
+import Review from './pages/Review'
+import { ConfirmHost } from './components/confirm'
 import PublicForm from './pages/PublicForm'
 
 function Admin() {
@@ -44,6 +50,10 @@ function Admin() {
             <Route path="/staff" element={<StaffList />} />
             <Route path="/staff/new" element={<StaffNew />} />
             <Route path="/staff/:id" element={<StaffProfile />} />
+            <Route path="/roles" element={<JobDescriptions />} />
+            <Route path="/org" element={<Org />} />
+            <Route path="/documents" element={<DocTracker />} />
+            <Route path="/review" element={<Review />} />
             <Route path="/salary" element={<Salary />} />
             <Route path="/letters" element={<Letters />} />
             <Route path="/leave" element={<Leave />} />
@@ -66,7 +76,7 @@ function Gate({ children }: { children: React.ReactNode }) {
     <div className="card" style={{ maxWidth: 640 }}>
       <h2>Couldn't load data</h2>
       <p className="muted">{error}</p>
-      <p className="muted small">If you just connected Supabase, make sure you ran <code>supabase/schema.sql</code> in the SQL editor.</p>
+      {db.mode === 'supabase' && <p className="muted small">If you just connected Supabase, make sure you ran <code>supabase/schema.sql</code> in the SQL editor.</p>}
       <button className="btn" onClick={reload}>Try again</button>
     </div>
   )
@@ -81,9 +91,16 @@ function App() {
           <Route path="/form/:token" element={<PublicForm />} />
           <Route path="/*" element={<Admin />} />
         </Routes>
+        <ConfirmHost />
       </ToastProvider>
     </HashRouter>
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+const root = createRoot(document.getElementById('root')!)
+root.render(<div className="splash">Loading…</div>)
+initDB()
+  .then(() => root.render(<StrictMode><App /></StrictMode>))
+  .catch((e: Error) => root.render(
+    <div className="splash"><div className="card" style={{ maxWidth: 520, textAlign: 'left' }}><h2>Couldn't open the dashboard</h2><p className="muted">{e.message}</p></div></div>,
+  ))

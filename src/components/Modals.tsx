@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Copy, MessageCircle, Mail, RefreshCw } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
-import { db, storagePath } from '../lib/db'
+import { calendarFor } from '../lib/workweek'
+import { db, storagePath, getConnection, isPublicKey } from '../lib/db'
 import { Modal, Field, Input, Select, Textarea } from './ui'
 import {
   currentPosition, currentSalary, suggestDays, LEAVE_TYPES, DOC_TYPES, parts, addMonths, iso,
@@ -104,7 +105,7 @@ export function SalaryChangeModal({ staffId, onClose }: { staffId?: string; onCl
 // ---------- Leave ----------
 
 export function LeaveModal({ staffId, record, onClose }: { staffId?: string; record?: LeaveRecord; onClose: () => void }) {
-  const { staff, today, reload } = useData()
+  const { staff, today, settings, reload } = useData()
   const toast = useToast()
   const current = staff.filter((s) => !s.end_date || s.end_date >= addMonths(today, -2)).sort((a, b) => a.full_name.localeCompare(b.full_name))
   const [f, setF] = useState({
@@ -118,10 +119,11 @@ export function LeaveModal({ staffId, record, onClose }: { staffId?: string; rec
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
 
+  const calendar = (id: string) => calendarFor(settings, staff.find((x) => x.id === id)?.department)
   const setDates = (k: 'start_date' | 'end_date', v: string) => {
     const n = { ...f, [k]: v }
     if (n.end_date < n.start_date) n.end_date = n.start_date
-    n.days = String(suggestDays(n.start_date, n.end_date))
+    n.days = String(suggestDays(n.start_date, n.end_date, calendar(n.staff_id)))
     setF(n)
   }
 
@@ -149,7 +151,7 @@ export function LeaveModal({ staffId, record, onClose }: { staffId?: string; rec
       <form id="leaveform" onSubmit={save} className="form-grid">
         {!staffId && (
           <Field label="Staff *" wide>
-            <Select required value={f.staff_id} onChange={(e) => setF({ ...f, staff_id: e.target.value })}>
+            <Select required value={f.staff_id} onChange={(e) => setF({ ...f, staff_id: e.target.value, days: String(suggestDays(f.start_date, f.end_date, calendar(e.target.value))) })}>
               <option value="">Select staff…</option>
               {current.map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}
             </Select>
@@ -164,10 +166,10 @@ export function LeaveModal({ staffId, record, onClose }: { staffId?: string; rec
         </Field>
         <Field label="From"><Input type="date" required value={f.start_date} onChange={(e) => setDates('start_date', e.target.value)} /></Field>
         <Field label="To"><Input type="date" required value={f.end_date} min={f.start_date} onChange={(e) => setDates('end_date', e.target.value)} /></Field>
-        <Field label="Number of days" hint="Auto-counted excluding Sundays. Use 0.5 for half day."><Input type="number" step="0.5" min="0.5" required value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></Field>
-        <Field label={f.leave_type === 'mc' || f.leave_type === 'hospitalisation' ? 'MC / medical slip' : 'Attachment'}>
+        <Field label="Number of days" hint="Skips rest days and public holidays. Use 0.5 for a half day."><Input type="number" step="0.5" min="0" required value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></Field>
+        {db.mode !== 'claude' && <Field label={f.leave_type === 'mc' || f.leave_type === 'hospitalisation' ? 'MC / medical slip' : 'Attachment'}>
           <Input type="file" accept="image/*,.pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-        </Field>
+        </Field>}
         <Field label="Reason / remarks" wide><Textarea value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} rows={2} /></Field>
       </form>
     </Modal>
@@ -219,7 +221,12 @@ export function UploadDocModal({ staff, defaultType, onClose }: { staff: Staff; 
 
 // ---------- Share employment form ----------
 
-export const formLink = (token: string) => `${location.origin}${location.pathname}#/form/${token}`
+export const formLink = (token: string) => {
+  const c = getConnection()
+  // The project address lives in this browser only, so the link has to carry it to the new hire's phone.
+  const q = c?.source === 'browser' && isPublicKey(c.key) ? `?c=${encodeURIComponent(btoa(JSON.stringify({ u: c.url, k: c.key })))}` : ''
+  return `${location.origin}${location.pathname}#/form/${token}${q}`
+}
 
 export function ShareFormModal({ staff, onClose }: { staff: Staff; onClose: () => void }) {
   const { settings, today, reload } = useData()

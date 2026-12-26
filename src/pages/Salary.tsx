@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, Trash2, TrendingUp } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
+import { askConfirm } from '../components/confirm'
 import { db } from '../lib/db'
 import { PageHead, Card, Badge, Empty, Stat } from '../components/ui'
 import { SalaryChangeModal } from '../components/Modals'
@@ -19,7 +20,7 @@ export default function Salary() {
 
   const inMonth = changes.filter((c) => c.effective_date >= r.from && c.effective_date <= r.to).sort((a, b) => a.effective_date.localeCompare(b.effective_date))
   const signedInMonth = changes.filter((c) => c.signed_date && c.signed_date >= r.from && c.signed_date <= r.to)
-  const pending = changes.filter((c) => !c.payroll_updated && c.effective_date <= addMonths(today, 2)).sort((a, b) => a.effective_date.localeCompare(b.effective_date))
+  const pending = changes.filter((c) => c.payroll_updated === false && c.effective_date <= addMonths(today, 2)).sort((a, b) => a.effective_date.localeCompare(b.effective_date))
   const totalIncrease = inMonth.reduce((n, c) => n + ((c.new_salary || 0) - (c.old_salary || 0)), 0)
   const history = [...changes].sort((a, b) => b.effective_date.localeCompare(a.effective_date))
 
@@ -27,7 +28,7 @@ export default function Salary() {
     try { await db.update<SalaryChange>('salary_changes', c.id, { payroll_updated: !c.payroll_updated }); await reload() } catch (e) { toast((e as Error).message, 'error') }
   }
   const del = async (c: SalaryChange) => {
-    if (!confirm('Delete this record?')) return
+    if (!await askConfirm('Delete this record?')) return
     await db.remove('salary_changes', c.id)
     await reload()
   }
@@ -41,7 +42,7 @@ export default function Salary() {
         <td className="nowrap">{fmtMoney(c.old_salary)} → <strong>{fmtMoney(c.new_salary)}</strong></td>
         <td className="nowrap">{fmtDate(c.signed_date)}</td>
         <td className="nowrap">{fmtDate(c.effective_date)} {c.effective_date > today && <Badge tone="blue">upcoming</Badge>}</td>
-        <td><label className="check"><input type="checkbox" checked={c.payroll_updated} onChange={() => toggle(c)} /> {c.payroll_updated ? 'Updated' : 'Pending'}</label></td>
+        <td><label className="check"><input type="checkbox" checked={!!c.payroll_updated} onChange={() => toggle(c)} /> {c.payroll_updated ? 'Updated' : c.payroll_updated === null ? 'Not known' : 'Pending'}</label></td>
         <td><button className="icon-btn" onClick={() => del(c)} title="Delete"><Trash2 size={14} /></button></td>
       </tr>
     )

@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { db, DEFAULT_SETTINGS, type LetterTemplate, type Settings } from './db'
+import { saveFile } from './browser'
 import { DEFAULT_TEMPLATES } from './templates'
-import { todayISO, type Letter, type LeaveRecord, type SalaryChange, type Staff, type StaffDoc } from '../../supabase/functions/_shared/hr.ts'
+import { todayISO, type JobDescription, type ReviewItem, type Letter, type LeaveRecord, type SalaryChange, type Staff, type StaffDoc } from '../../supabase/functions/_shared/hr.ts'
 
 interface Data {
   loading: boolean
@@ -13,6 +14,8 @@ interface Data {
   docs: StaffDoc[]
   letters: Letter[]
   templates: LetterTemplate[]
+  jds: JobDescription[]
+  review: ReviewItem[]
   settings: Settings
   reload: () => Promise<void>
 }
@@ -21,30 +24,33 @@ const Ctx = createContext<Data | null>(null)
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Omit<Data, 'reload' | 'today'>>({
-    loading: true, error: null, staff: [], changes: [], leave: [], docs: [], letters: [], templates: [], settings: DEFAULT_SETTINGS,
+    loading: true, error: null, staff: [], changes: [], leave: [], docs: [], letters: [], templates: [], jds: [], review: [], settings: DEFAULT_SETTINGS,
   })
 
   const reload = useCallback(async () => {
     try {
-      const [staff, changes, leave, docs, letters, templates, settings] = await Promise.all([
+      const [staff, changes, leave, docs, letters, templates, jds, review, settings] = await Promise.all([
         db.list<Staff>('staff'),
         db.list<SalaryChange>('salary_changes'),
         db.list<LeaveRecord>('leave_records'),
         db.list<StaffDoc>('staff_docs'),
         db.list<Letter>('letters'),
         db.list<LetterTemplate>('letter_templates'),
+        db.list<JobDescription>('job_descriptions'),
+        db.list<ReviewItem>('review_items'),
         db.getSettings(),
       ])
       // First run on a fresh database: seed the default letter templates.
       let tpl = templates
-      if (!tpl.length) tpl = await Promise.all(DEFAULT_TEMPLATES.map((t) => db.insert<LetterTemplate>('letter_templates', t)))
-      setState({ loading: false, error: null, staff, changes, leave, docs, letters, templates: tpl, settings })
+      if (!tpl.length && db.mode === 'claude') tpl = DEFAULT_TEMPLATES.map((t) => ({ ...t, id: t.letter_type }))
+      else if (!tpl.length) tpl = await Promise.all(DEFAULT_TEMPLATES.map((t) => db.insert<LetterTemplate>('letter_templates', t)))
+      setState({ loading: false, error: null, staff: staff.map((s) => ({ ...s, join_date: s.join_date || '' })), changes, leave, docs, letters, templates: tpl, jds, review, settings })
     } catch (e) {
       setState((s) => ({ ...s, loading: false, error: (e as Error).message }))
     }
   }, [])
 
-  useEffect(() => { reload() }, [reload])
+  useEffect(() => { reload(); return db.subscribe?.(reload) }, [reload])
 
   const value = useMemo(() => ({ ...state, reload, today: todayISO() }), [state, reload])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
@@ -79,3 +85,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 export const useToast = () => useContext(ToastCtx)
+
+/** Saves a generated file and says so when it can't. */
+export function useDownload() {
+  const toast = useToast()
+  return async (name: string, content: string, type?: string) => {
+    if (!await saveFile(name, content, type)) toast('The file was not saved.', 'error')
+  }
+}

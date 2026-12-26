@@ -34,6 +34,42 @@ export interface Staff {
   form_sent_at?: string | null
   form_submitted_at?: string | null
   notes?: string | null
+  /** Title held now, when the files don't say when it changed. Dated promotions still win. */
+  current_title?: string | null
+  reports_to?: string | null
+  contract_end?: string | null
+  allowances?: string | null
+  /** Job description that applies to this person; otherwise matched by current title. */
+  jd_id?: string | null
+  /** The records don't settle whether this person still works here. */
+  status_unclear?: boolean | null
+  /** What is kept in the paper/PC folder for this person (names only, not the files). */
+  folder?: { path: string; files: { name: string; kind: string }[] } | null
+  created_at?: string
+}
+
+export interface JobDescription {
+  id: string
+  title: string
+  department?: string | null
+  reports_to?: string | null
+  summary?: string | null
+  responsibilities: string[]
+  requirements?: string[] | null
+  /** 'file' = wording taken from a company document; 'draft' = written for review. */
+  source_type: 'file' | 'draft'
+  source?: string | null
+  reviewed?: boolean | null
+  created_at?: string
+}
+
+export interface ReviewItem {
+  id: string
+  staff_id?: string | null
+  question: string
+  detail?: string | null
+  done: boolean
+  answer?: string | null
   created_at?: string
 }
 
@@ -49,7 +85,8 @@ export interface SalaryChange {
   new_position?: string | null
   signed_date?: string | null
   effective_date: string
-  payroll_updated: boolean
+  /** null = not known (e.g. imported history), so no payroll reminder is raised. */
+  payroll_updated: boolean | null
   notes?: string | null
   created_at?: string
 }
@@ -156,12 +193,14 @@ export function todayISO(timeZone = 'Asia/Kuala_Lumpur') {
 }
 
 export function addDays(s: string, n: number) {
+  if (!s) return ''
   const t = new Date(toUTC(s) + n * 86400000)
   return iso(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate())
 }
 
 /** Adds calendar months, clamping to the month end (31 Jan + 1 month = 28/29 Feb). */
 export function addMonths(s: string, n: number) {
+  if (!s) return ''
   const { y, m, d } = parts(s)
   const total = y * 12 + (m - 1) + n
   const ny = Math.floor(total / 12)
@@ -202,6 +241,7 @@ export function between(a: string, b: string) {
 }
 
 export function serviceLabel(from: string, to: string) {
+  if (!from) return 'Not recorded'
   if (diffDays(from, to) < 0) return 'Not started'
   const { years, months, days } = between(from, to)
   const out: string[] = []
@@ -240,17 +280,22 @@ export function genderFromIC(ic?: string | null) {
 
 // ---------- Staff status ----------
 
-export type StaffStatus = 'upcoming' | 'probation' | 'confirmed' | 'notice' | 'left'
+export type StaffStatus = 'upcoming' | 'probation' | 'confirmed' | 'notice' | 'left' | 'unclear'
 
 export function probationEnd(s: Staff) {
+  if (!s.join_date) return ''
   return addDays(addMonths(s.join_date, s.probation_months || 0), -1)
 }
 
 export function staffStatus(s: Staff, today: string): StaffStatus {
+  if (s.status_unclear) return 'unclear'
   if (s.end_date && diffDays(s.end_date, today) > 0) return 'left'
   if (s.end_date) return 'notice'
+  if (!s.join_date) return 'confirmed'
   if (diffDays(today, s.join_date) > 0) return 'upcoming'
   if (s.confirmed_date) return 'confirmed'
+  // Long past any probation with no confirmation letter on file: treat as confirmed, date unknown.
+  if (today > addMonths(s.join_date, Math.max(12, (s.probation_months || 0) + 6))) return 'confirmed'
   return 'probation'
 }
 
@@ -260,11 +305,12 @@ export const STATUS_LABEL: Record<StaffStatus, string> = {
   confirmed: 'Confirmed',
   notice: 'Serving notice',
   left: 'Left',
+  unclear: 'To confirm',
 }
 
 export function isActive(s: Staff, today: string) {
   const st = staffStatus(s, today)
-  return st !== 'left' && st !== 'upcoming'
+  return st !== 'left' && st !== 'upcoming' && st !== 'unclear'
 }
 
 /** Salary/position changes that have taken effect by `today`, oldest first. */
@@ -281,9 +327,48 @@ export function currentSalary(s: Staff, changes: SalaryChange[], today: string) 
 }
 
 export function currentPosition(s: Staff, changes: SalaryChange[], today: string) {
-  let v = s.position
+  let v = s.current_title || s.position
   for (const c of effectiveChanges(s.id, changes, today)) if (c.new_position) v = c.new_position
   return v
+}
+
+/** Date the current salary figure comes from, so old figures can be flagged. */
+export function salaryAsOf(s: Staff, changes: SalaryChange[], today: string) {
+  const c = effectiveChanges(s.id, changes, today).filter((x) => x.new_salary != null).pop()
+  return c ? c.effective_date : s.starting_salary != null ? s.join_date : ''
+}
+
+/** True when the pay on record is more than two years old and probably out of date. */
+export function salaryIsStale(s: Staff, changes: SalaryChange[], today: string) {
+  const d = salaryAsOf(s, changes, today)
+  return !!d && diffDays(d, today) > 730
+}
+
+/** The job description that applies: the one set on the person, else the one matching their title. */
+export function jobDescriptionFor(s: Staff, jds: JobDescription[], changes: SalaryChange[], today: string) {
+  const title = currentPosition(s, changes, today).trim().toLowerCase()
+  return jds.find((j) => j.id === s.jd_id) || jds.find((j) => title && j.title.trim().toLowerCase() === title) || null
+}
+
+// ---------- Document tracker ----------
+
+export const TRACKED_DOCS: { key: string; label: string; task?: string }[] = [
+  { key: 'offer', label: 'Offer / contract', task: 'offer_letter' },
+  { key: 'confirmation', label: 'Confirmation' },
+  { key: 'stamping', label: 'Stamping', task: 'stamping' },
+  { key: 'cp22', label: 'CP22', task: 'cp22' },
+  { key: 'handbook', label: 'Handbook', task: 'handbook' },
+  { key: 'tp3', label: 'TP3', task: 'tp3' },
+  { key: 'ic', label: 'IC' },
+  { key: 'resume', label: 'Resume' },
+  { key: 'certificate', label: 'Certificate' },
+]
+
+export function hasDocument(s: Staff, key: string, docs: StaffDoc[]) {
+  const task = TRACKED_DOCS.find((d) => d.key === key)?.task
+  return !!s.folder?.files.some((f) => f.kind === key)
+    || !!(task && s.checklist?.[task]?.done)
+    || docs.some((d) => d.staff_id === s.id && (d.doc_type === key || (key === 'offer' && d.doc_type === 'contract')))
 }
 
 // ---------- Leave ----------
@@ -309,21 +394,41 @@ export function monthRange(year: number, month: number) {
   return { from: iso(year, month, 1), to: iso(year, month, daysInMonth(year, month)) }
 }
 
-/** Inclusive calendar days between two dates, skipping Sundays (simple default; editable by user). */
-export function suggestDays(start: string, end: string) {
-  let n = 0
-  for (let d = start; d <= end; d = addDays(d, 1)) {
-    if (new Date(toUTC(d)).getUTCDay() !== 0) n++
-    if (n > 400) break
+/** `sat` is how much of a working day Saturday is (0, 0.5 or 1). */
+export interface WorkCalendar { sat: number; holidays: Set<string> }
+
+/** Working days between two dates: skips Sundays, rest Saturdays and public holidays. */
+export function suggestDays(start: string, end: string, cal: WorkCalendar = { sat: 1, holidays: new Set() }) {
+  let n = 0, guard = 0
+  for (let d = start; d <= end && guard < 400; d = addDays(d, 1), guard++) {
+    if (cal.holidays.has(d)) continue
+    const wd = new Date(toUTC(d)).getUTCDay()
+    n += wd === 0 ? 0 : wd === 6 ? cal.sat : 1
   }
-  return n
+  return Math.round(n * 10) / 10
+}
+
+/** Reads "YYYY-MM-DD name" lines. A holiday on a Sunday also makes the next free day a holiday. */
+export function parseHolidays(text: string) {
+  const list = text.split('\n').flatMap((l) => {
+    const m = l.trim().match(/^(\d{4}-\d{2}-\d{2})\s*(.*)$/)
+    return m ? [{ date: m[1], name: m[2] || 'Public holiday' }] : []
+  })
+  const set = new Set(list.map((h) => h.date))
+  for (const d of list.map((h) => h.date).sort()) {
+    if (new Date(toUTC(d)).getUTCDay() !== 0) continue
+    let next = addDays(d, 1)
+    while (set.has(next)) next = addDays(next, 1)
+    set.add(next)
+  }
+  return set
 }
 
 // ---------- Reminders ----------
 
 export type ReminderKind =
   | 'probation' | 'birthday' | 'anniversary' | 'rate_change' | 'cp22' | 'cp22a'
-  | 'onboarding' | 'form' | 'ea_form' | 'last_day' | 'joining'
+  | 'onboarding' | 'form' | 'ea_form' | 'last_day' | 'joining' | 'contract'
 
 export interface Reminder {
   id: string
@@ -348,6 +453,7 @@ export const REMINDER_LABEL: Record<ReminderKind, string> = {
   ea_form: 'EA form',
   last_day: 'Last day',
   joining: 'Joining',
+  contract: 'Contract ends',
 }
 
 export function displayName(s: Staff) {
@@ -368,7 +474,7 @@ export function computeReminders(
 
   for (const s of staff) {
     const st = staffStatus(s, today)
-    if (st === 'left') continue
+    if (st === 'left' || st === 'unclear') continue
     const name = s.preferred_name || s.full_name
     const base = { staff_id: s.id, staff_name: s.full_name }
 
@@ -398,8 +504,18 @@ export function computeReminders(
       }
     }
 
+    // Fixed-term contract: flagged 60 days ahead so renewal can be decided in time
+    if (s.contract_end && !s.end_date && diffDays(today, s.contract_end) <= Math.max(60, horizonDays)) {
+      const over = s.contract_end < today
+      out.push({
+        ...base, id: `contract-${s.id}`, kind: 'contract', date: s.contract_end, urgent: over || diffDays(today, s.contract_end) <= 30,
+        title: over ? `${name}'s contract has ended: renew, convert or record leaving` : `${name}'s contract ends`,
+        detail: 'Decide whether to renew, convert to permanent or end',
+      })
+    }
+
     // Work anniversary
-    if (st !== 'upcoming') {
+    if (st !== 'upcoming' && s.join_date) {
       const a = nextAnniversary(s.join_date, today)
       const yrs = parts(a).y - parts(s.join_date).y
       if (yrs >= 1 && inWindow(a)) {
@@ -407,9 +523,9 @@ export function computeReminders(
       }
     }
 
-    // CP22 within 30 days of joining
+    // CP22 within 30 days of joining. Older gaps show in the document tracker instead.
     const cl = s.checklist || {}
-    if (!cl.cp22?.done) {
+    if (!cl.cp22?.done && s.join_date && diffDays(s.join_date, today) <= 365) {
       const due = addDays(s.join_date, 30)
       if (due <= horizon) {
         out.push({ ...base, id: `cp22-${s.id}`, kind: 'cp22', date: due, urgent: diffDays(today, due) <= 7, title: `Submit CP22 for ${name}`, detail: `Due 30 days after joining (${fmtDate(s.join_date)})` })
@@ -418,7 +534,7 @@ export function computeReminders(
 
     // Other onboarding tasks still open
     const openTasks = ONBOARDING_TASKS.filter((t) => t.key !== 'cp22' && !cl[t.key]?.done)
-    if (openTasks.length && diffDays(s.join_date, today) <= 60) {
+    if (openTasks.length && s.join_date && diffDays(s.join_date, today) <= 60) {
       out.push({ ...base, id: `onb-${s.id}`, kind: 'onboarding', date: s.join_date < today ? today : s.join_date, title: `${name}: ${openTasks.length} onboarding task${openTasks.length > 1 ? 's' : ''} open`, detail: openTasks.map((t) => t.label).join(', ') })
     }
 
@@ -442,7 +558,7 @@ export function computeReminders(
   const byId = new Map(staff.map((s) => [s.id, s]))
   for (const c of changes) {
     const s = byId.get(c.staff_id)
-    if (!s || c.payroll_updated) continue
+    if (!s || c.payroll_updated !== false) continue
     if (c.effective_date <= horizon) {
       const overdue = c.effective_date <= today
       out.push({
@@ -458,7 +574,7 @@ export function computeReminders(
   if (tm <= 2) {
     const year = ty - 1
     const due = iso(ty, 2, daysInMonth(ty, 2))
-    const needing = staff.filter((s) => s.join_date <= iso(year, 12, 31) && (!s.end_date || s.end_date >= iso(year, 1, 1)))
+    const needing = staff.filter((s) => !s.status_unclear && s.join_date <= iso(year, 12, 31) && (!s.end_date || s.end_date >= iso(year, 1, 1)))
     const missing = needing.filter((s) => !docs.some((d) => d.staff_id === s.id && d.doc_type === 'ea_form' && d.year === year))
     if (missing.length) {
       out.push({ id: `ea-${year}`, kind: 'ea_form', date: due, urgent: true, title: `EA forms ${year}: ${missing.length} of ${needing.length} staff not uploaded`, detail: `Give EA forms to staff by ${fmtDate(due)}` })
@@ -505,13 +621,17 @@ export function buildICS(events: { uid: string; date: string; title: string; des
 export function calendarEvents(staff: Staff[], changes: SalaryChange[], today: string) {
   const ev: { uid: string; date: string; title: string; description?: string; yearly?: boolean }[] = []
   for (const s of staff) {
-    if (staffStatus(s, today) === 'left') continue
+    const st = staffStatus(s, today)
+    if (st === 'left' || st === 'unclear') continue
     const n = s.preferred_name || s.full_name
     if (s.dob) ev.push({ uid: `bday-${s.id}`, date: nextAnniversary(s.dob, today), title: `🎂 ${n}'s birthday`, yearly: true })
-    const firstAnniv = addMonths(s.join_date, 12)
-    ev.push({ uid: `anniv-${s.id}`, date: firstAnniv > today ? firstAnniv : nextAnniversary(s.join_date, today), title: `🏅 ${n} work anniversary`, description: `Joined ${fmtDate(s.join_date)}`, yearly: true })
-    if (!s.confirmed_date && !s.end_date) ev.push({ uid: `prob-${s.id}`, date: probationEnd(s), title: `⏳ ${n} probation ends`, description: 'Confirm or extend probation' })
-    if (!s.checklist?.cp22?.done) ev.push({ uid: `cp22-${s.id}`, date: addDays(s.join_date, 30), title: `📄 CP22 due: ${n}` })
+    if (s.join_date) {
+      const firstAnniv = addMonths(s.join_date, 12)
+      ev.push({ uid: `anniv-${s.id}`, date: firstAnniv > today ? firstAnniv : nextAnniversary(s.join_date, today), title: `🏅 ${n} work anniversary`, description: `Joined ${fmtDate(s.join_date)}`, yearly: true })
+      if (st === 'probation' || st === 'upcoming') ev.push({ uid: `prob-${s.id}`, date: probationEnd(s), title: `⏳ ${n} probation ends`, description: 'Confirm or extend probation' })
+      if (!s.checklist?.cp22?.done && diffDays(s.join_date, today) <= 365) ev.push({ uid: `cp22-${s.id}`, date: addDays(s.join_date, 30), title: `📄 CP22 due: ${n}` })
+    }
+    if (s.contract_end && !s.end_date) ev.push({ uid: `contract-${s.id}`, date: s.contract_end, title: `📝 ${n} contract ends` })
     if (s.end_date) {
       if (!s.offboarding?.cp22a?.done) ev.push({ uid: `cp22a-${s.id}`, date: addDays(s.end_date, -30), title: `📄 CP22A due: ${n}` })
       ev.push({ uid: `last-${s.id}`, date: s.end_date, title: `👋 ${n} last working day` })
@@ -520,7 +640,7 @@ export function calendarEvents(staff: Staff[], changes: SalaryChange[], today: s
   const byId = new Map(staff.map((s) => [s.id, s]))
   for (const c of changes) {
     const s = byId.get(c.staff_id)
-    if (!s || c.payroll_updated) continue
+    if (!s || c.payroll_updated !== false) continue
     ev.push({ uid: `rate-${c.id}`, date: c.effective_date, title: `💰 New rate: ${s.preferred_name || s.full_name}`, description: `${fmtMoney(c.old_salary)} → ${fmtMoney(c.new_salary)}` })
   }
   return ev

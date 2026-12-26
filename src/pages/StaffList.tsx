@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Download, Users } from 'lucide-react'
-import { useData } from '../lib/store'
-import { PageHead, Card, StatusBadge, Avatar, Empty, Input, downloadFile, toCSV } from '../components/ui'
+import { useData, useDownload } from '../lib/store'
+import { PageHead, Card, StatusBadge, Avatar, Empty, Input, toCSV } from '../components/ui'
 import { currentPosition, currentSalary, fmtDate, probationEnd, serviceLabel, staffStatus, STATUS_LABEL, type StaffStatus } from '../../supabase/functions/_shared/hr.ts'
 
 export default function StaffList() {
   const { staff, changes, today } = useData()
   const nav = useNavigate()
+  const download = useDownload()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<'current' | StaffStatus | 'all'>('current')
   const [dept, setDept] = useState('')
@@ -27,9 +28,9 @@ export default function StaffList() {
   }, [staff, q, status, dept, today])
 
   const exportCSV = () => {
-    downloadFile(`staff-list-${today}.csv`, toCSV([
-      ['Name', 'Preferred name', 'IC', 'Position', 'Department', 'Type', 'Join date', 'Confirmed', 'End date', 'Status', 'Current salary', 'Phone', 'Email'],
-      ...rows.map(({ s, st }) => [s.full_name, s.preferred_name, s.ic_no, currentPosition(s, changes, today), s.department, s.employment_type, s.join_date, s.confirmed_date, s.end_date, STATUS_LABEL[st], currentSalary(s, changes, today), s.phone, s.email]),
+    download(`staff-list-${today}.csv`, toCSV([
+      ['Name', 'Preferred name', 'IC', 'Position', 'Department', 'Type', 'Reports to', 'Join date', 'Confirmed', 'Contract ends', 'End date', 'Status', 'Current salary', 'Phone', 'Email'],
+      ...rows.map(({ s, st }) => [s.full_name, s.preferred_name, s.ic_no, currentPosition(s, changes, today), s.department, s.employment_type, s.reports_to, s.join_date, s.confirmed_date, s.contract_end, s.end_date, STATUS_LABEL[st], currentSalary(s, changes, today), s.phone, s.email]),
     ]), 'text/csv')
   }
 
@@ -62,14 +63,14 @@ export default function StaffList() {
                     <td>
                       <div className="name-cell">
                         <Avatar name={s.full_name} size={32} />
-                        <div><Link to={`/staff/${s.id}`} onClick={(e) => e.stopPropagation()}><strong>{s.full_name}</strong></Link><div className="muted small">{s.ic_no || 'IC not recorded'}</div></div>
+                        <div><Link to={`/staff/${s.id}`} onClick={(e) => e.stopPropagation()}><strong>{s.full_name}</strong></Link><div className="muted small">{s.preferred_name || s.reports_to && `Reports to ${s.reports_to}` || s.employment_type}</div></div>
                       </div>
                     </td>
                     <td>{currentPosition(s, changes, today)}<div className="muted small">{s.department}</div></td>
                     <td className="nowrap">{fmtDate(s.join_date)}</td>
                     <td className="nowrap">{serviceLabel(s.join_date, s.end_date && s.end_date < today ? s.end_date : today)}</td>
                     <td><StatusBadge status={st} /></td>
-                    <td className="nowrap small">{s.confirmed_date ? `Confirmed ${fmtDate(s.confirmed_date)}` : st === 'left' ? '—' : `Ends ${fmtDate(probationEnd(s))}`}</td>
+                    <td className="nowrap small">{s.confirmed_date ? `Confirmed ${fmtDate(s.confirmed_date)}` : st === 'left' || !s.join_date ? '—' : st === 'confirmed' ? 'Date not recorded' : `Ends ${fmtDate(probationEnd(s))}`}</td>
                   </tr>
                 ))}
               </tbody>

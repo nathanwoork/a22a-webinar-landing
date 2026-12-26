@@ -5,23 +5,26 @@ import {
   UserPlus, TrendingUp, Award, Mail, Printer, CheckCircle2, Circle, CalendarDays,
 } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
+import { askConfirm } from '../components/confirm'
 import { db } from '../lib/db'
 import { Card, Avatar, StatusBadge, Tabs, Modal, Field, Input, Select, Textarea, Empty, Badge } from '../components/ui'
 import { SalaryChangeModal, LeaveModal, UploadDocModal, ShareFormModal } from '../components/Modals'
 import { ALL_FORM_FIELDS, FORM_SECTIONS } from '../lib/formFields'
 import { LETTER_TYPES, letterToHTML } from '../lib/templates'
-import { printLetter } from './Letters'
+import { printLabel, usePrintLetter } from './Letters'
+import { JDBadge, JDBody, JDModal } from './JobDescriptions'
+import { ReviewRow } from './Review'
 import {
   staffStatus, currentPosition, currentSalary, probationEnd, serviceLabel, fmtDate, fmtMoney, addDays, addMonths, parts,
-  nextAnniversary, between, diffDays, ONBOARDING_TASKS, OFFBOARDING_TASKS, DOC_TYPES, LEAVE_TYPES, statutoryLeave,
-  leaveDaysInRange, iso, dobFromIC, type Staff, type Checklist, type StaffDoc, type LeaveRecord, type SalaryChange, type Letter,
+  nextAnniversary, between, diffDays, ONBOARDING_TASKS, TRACKED_DOCS, hasDocument, OFFBOARDING_TASKS, DOC_TYPES, LEAVE_TYPES, statutoryLeave,
+  leaveDaysInRange, iso, dobFromIC, salaryAsOf, salaryIsStale, jobDescriptionFor, type JobDescription, type Staff, type Checklist, type StaffDoc, type LeaveRecord, type SalaryChange, type Letter,
 } from '../../supabase/functions/_shared/hr.ts'
 
-type Tab = 'summary' | 'checklist' | 'details' | 'documents' | 'pay' | 'letters' | 'leave'
+type Tab = 'summary' | 'job' | 'checklist' | 'details' | 'documents' | 'pay' | 'letters' | 'leave'
 
 export default function StaffProfile() {
   const { id } = useParams()
-  const { staff, today } = useData()
+  const { staff, review, today } = useData()
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>((params.get('tab') as Tab) || 'summary')
   const [modal, setModal] = useState<string | null>(params.get('share') ? 'share' : null)
@@ -32,16 +35,19 @@ export default function StaffProfile() {
 
   if (!s) return <Empty title="Staff not found"><Link to="/staff">Back to staff list</Link></Empty>
   const st = staffStatus(s, today)
+  const mine = review.filter((r) => r.staff_id === s.id && !r.done)
 
   return (
     <>
       <button className="link back" onClick={() => nav(-1)}><ArrowLeft size={16} /> Back</button>
       <ProfileHeader s={s} setModal={setModal} />
+      {mine.length > 0 && <div className="callout"><strong>To confirm</strong><ul className="review-list" style={{ paddingLeft: 0 }}>{mine.map((r) => <ReviewRow key={r.id} item={r} />)}</ul></div>}
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
         tabs={[
           { key: 'summary', label: 'Summary' },
+          { key: 'job', label: 'Job description' },
           { key: 'checklist', label: 'Checklist' },
           { key: 'details', label: 'Details' },
           { key: 'documents', label: 'Documents' },
@@ -52,9 +58,10 @@ export default function StaffProfile() {
       />
       <div className="tab-body">
         {tab === 'summary' && <Summary s={s} />}
+        {tab === 'job' && <JobTab s={s} />}
         {tab === 'checklist' && <ChecklistTab s={s} />}
         {tab === 'details' && <Details s={s} />}
-        {tab === 'documents' && <Documents s={s} />}
+        {tab === 'documents' && (db.mode === 'claude' ? <FolderDocs s={s} /> : <Documents s={s} />)}
         {tab === 'pay' && <Pay s={s} />}
         {tab === 'letters' && <LettersTab s={s} />}
         {tab === 'leave' && <LeaveTab s={s} />}
@@ -64,14 +71,18 @@ export default function StaffProfile() {
       {modal === 'confirm' && <ConfirmModal s={s} onClose={() => setModal(null)} />}
       {modal === 'extend' && <ExtendModal s={s} onClose={() => setModal(null)} />}
       {modal === 'leaving' && <LeavingModal s={s} onClose={() => setModal(null)} />}
-      {st === 'left' && null}
     </>
   )
 }
 
 function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => void }) {
   const { changes, today } = useData()
+  const { reload } = useData()
+  const toast = useToast()
   const st = staffStatus(s, today)
+  const stillHere = async () => {
+    try { await db.update<Staff>('staff', s.id, { status_unclear: false }); await reload(); toast('Marked as still employed') } catch (e) { toast((e as Error).message, 'error') }
+  }
   return (
     <div className="profile-head card">
       <Avatar name={s.full_name} size={64} />
@@ -79,18 +90,21 @@ function ProfileHeader({ s, setModal }: { s: Staff; setModal: (m: string) => voi
         <h1>{s.full_name} <StatusBadge status={st} /></h1>
         <div className="muted">{currentPosition(s, changes, today)}{s.department ? ` · ${s.department}` : ''}{s.employment_type ? ` · ${s.employment_type}` : ''}</div>
         <div className="profile-facts">
-          <span><CalendarDays size={14} /> Joined {fmtDate(s.join_date)}</span>
+          <span><CalendarDays size={14} /> {s.join_date ? `Joined ${fmtDate(s.join_date)}` : 'Join date not recorded'}</span>
+          {s.reports_to && <span><UserPlus size={14} /> Reports to {s.reports_to}</span>}
+          {s.contract_end && <span><FileText size={14} /> Contract to {fmtDate(s.contract_end)}</span>}
           <span><Clock size={14} /> {serviceLabel(s.join_date, s.end_date && s.end_date < today ? s.end_date : today)}</span>
           {s.phone && <span>📱 {s.phone}</span>}
           {s.email && <span><Mail size={14} /> {s.email}</span>}
         </div>
       </div>
       <div className="profile-actions">
+        {st === 'unclear' && <button className="btn btn-primary" onClick={stillHere}><BadgeCheck size={16} /> Still employed</button>}
         {(st === 'probation' || st === 'upcoming') && <>
           <button className="btn btn-primary" onClick={() => setModal('confirm')}><BadgeCheck size={16} /> Confirm</button>
           <button className="btn" onClick={() => setModal('extend')}><Clock size={16} /> Extend probation</button>
         </>}
-        {!s.form_submitted_at && st !== 'left' && <button className="btn" onClick={() => setModal('share')}><Send size={16} /> {s.form_token ? 'Resend form' : 'Send form'}</button>}
+        {db.mode !== 'claude' && !s.form_submitted_at && st !== 'left' && <button className="btn" onClick={() => setModal('share')}><Send size={16} /> {s.form_token ? 'Resend form' : 'Send form'}</button>}
         {!s.end_date && <button className="btn btn-ghost" onClick={() => setModal('leaving')}><LogOut size={16} /> Record leaving</button>}
         {s.end_date && <button className="btn btn-ghost" onClick={() => setModal('leaving')}><Pencil size={16} /> Edit leaving</button>}
       </div>
@@ -106,11 +120,11 @@ function Summary({ s }: { s: Staff }) {
   const myChanges = changes.filter((c) => c.staff_id === s.id)
   const myLetters = letters.filter((l) => l.staff_id === s.id)
   const end = s.end_date && s.end_date < today ? s.end_date : today
-  const svc = between(s.join_date, end)
+  const svc = s.join_date ? between(s.join_date, end) : null
 
   type Ev = { date: string; icon: typeof UserPlus; tone: string; title: string; detail?: string; future?: boolean }
-  const events: Ev[] = [{ date: s.join_date, icon: UserPlus, tone: 'blue', title: 'Joined', detail: `${s.position}${s.starting_salary ? ` · ${fmtMoney(s.starting_salary)}` : ''}` }]
-  if (s.confirmed_date) events.push({ date: s.confirmed_date, icon: BadgeCheck, tone: 'green', title: 'Confirmed', detail: `After ${diffDays(s.join_date, s.confirmed_date) >= 0 ? serviceLabel(s.join_date, s.confirmed_date) : ''} probation` })
+  const events: Ev[] = !s.join_date ? [] : [{ date: s.join_date, icon: UserPlus, tone: 'blue', title: 'Joined', detail: `${s.position}${s.starting_salary ? ` · ${fmtMoney(s.starting_salary)}` : ''}` }]
+  if (s.confirmed_date) events.push({ date: s.confirmed_date, icon: BadgeCheck, tone: 'green', title: 'Confirmed', detail: !s.join_date ? '' : `After ${diffDays(s.join_date, s.confirmed_date) >= 0 ? serviceLabel(s.join_date, s.confirmed_date) : ''} probation` })
   else if (st === 'probation' || st === 'upcoming') events.push({ date: probationEnd(s), icon: Clock, tone: 'amber', title: 'Probation ends', detail: `${s.probation_months} months`, future: probationEnd(s) > today })
   for (const c of myChanges) {
     events.push({
@@ -147,14 +161,16 @@ function Summary({ s }: { s: Staff }) {
       </Card>
       <Card title="At a glance">
         <dl className="facts">
-          <dt>Length of service</dt><dd><strong>{svc.years} years {svc.months} months</strong>{s.end_date && s.end_date < today ? ' (at leaving)' : ''}</dd>
-          <dt>Current salary</dt><dd>{fmtMoney(currentSalary(s, changes, today))}</dd>
+          <dt>Length of service</dt><dd><strong>{svc ? `${svc.years} years ${svc.months} months` : 'Join date not recorded'}</strong>{s.end_date && s.end_date < today ? ' (at leaving)' : ''}</dd>
+          <dt>Current salary</dt><dd>{fmtMoney(currentSalary(s, changes, today))}{salaryAsOf(s, changes, today) && <div className={`small ${salaryIsStale(s, changes, today) ? 'warn-text' : 'muted'}`}>as of {fmtDate(salaryAsOf(s, changes, today))}{salaryIsStale(s, changes, today) ? ', may be out of date' : ''}</div>}</dd>
+          {s.allowances && <><dt>Allowances</dt><dd>{s.allowances}</dd></>}
           <dt>Current position</dt><dd>{currentPosition(s, changes, today)}</dd>
-          <dt>Probation</dt><dd>{s.confirmed_date ? `Confirmed on ${fmtDate(s.confirmed_date)}` : `${s.probation_months} months · ends ${fmtDate(probationEnd(s))}`}</dd>
+          <dt>Probation</dt><dd>{s.confirmed_date ? `Confirmed on ${fmtDate(s.confirmed_date)}` : st === 'confirmed' || !s.join_date ? 'Confirmation date not recorded' : `${s.probation_months} months · ends ${fmtDate(probationEnd(s))}`}</dd>
+          {s.contract_end && <><dt>Contract ends</dt><dd>{fmtDate(s.contract_end)}</dd></>}
           <dt>Birthday</dt><dd>{s.dob ? `${fmtDate(s.dob)} · age ${between(s.dob, today).years} · next ${fmtDate(nextAnniversary(s.dob, today))}` : '—'}</dd>
-          <dt>Next work anniversary</dt><dd>{st === 'left' ? '—' : fmtDate(nextAnniversary(s.join_date, addDays(today, 1)))}</dd>
+          <dt>Next work anniversary</dt><dd>{st === 'left' || !s.join_date ? '—' : fmtDate(nextAnniversary(s.join_date, addDays(today, 1)))}</dd>
           <dt>IC</dt><dd>{s.ic_no || '—'}</dd>
-          <dt>Employment form</dt><dd>{s.form_submitted_at ? `Submitted ${fmtDate(s.form_submitted_at.slice(0, 10))}` : s.form_token ? 'Sent, waiting for reply' : 'Not sent'}</dd>
+          {db.mode !== 'claude' && <><dt>Employment form</dt><dd>{s.form_submitted_at ? `Submitted ${fmtDate(s.form_submitted_at.slice(0, 10))}` : s.form_token ? 'Sent, waiting for reply' : 'Not sent'}</dd></>}
           {s.end_date && <><dt>Leaving</dt><dd>{s.end_type || 'Left'} · last day {fmtDate(s.end_date)}{s.end_reason ? ` · ${s.end_reason}` : ''}</dd></>}
         </dl>
       </Card>
@@ -186,7 +202,6 @@ function Summary({ s }: { s: Staff }) {
 function ChecklistTab({ s }: { s: Staff }) {
   const { docs, reload } = useData()
   const toast = useToast()
-  const myDocs = docs.filter((d) => d.staff_id === s.id)
 
   const toggle = async (field: 'checklist' | 'offboarding', key: string, done: boolean) => {
     const cur: Checklist = { ...(s[field] || {}) }
@@ -204,8 +219,8 @@ function ChecklistTab({ s }: { s: Staff }) {
   }
 
   const received = [
-    ...DOC_TYPES.filter((d) => d.required).map((d) => ({ key: d.key, label: d.label, ok: myDocs.some((x) => x.doc_type === d.key) })),
-    { key: 'form', label: 'Employment form', ok: !!s.form_submitted_at },
+    ...DOC_TYPES.filter((d) => d.required).map((d) => ({ key: d.key, label: d.label, ok: hasDocument(s, d.key, docs) })),
+    ...(db.mode === 'claude' ? [] : [{ key: 'form', label: 'Employment form', ok: !!s.form_submitted_at }]),
   ]
 
   const cp22Due = addDays(s.join_date, 30)
@@ -233,7 +248,7 @@ function ChecklistTab({ s }: { s: Staff }) {
             </li>
           ))}
         </ul>
-        <p className="muted small">Ticks automatically when the new hire submits the employment form, or when you upload the document under Documents.</p>
+        <p className="muted small">{db.mode === 'claude' ? 'Based on the file names in the staff folder.' : 'Ticks automatically when the new hire submits the employment form, or when you upload the document under Documents.'}</p>
       </Card>
       {s.end_date && (
         <Card title={`Offboarding — last day ${fmtDate(s.end_date)}`}>
@@ -265,7 +280,7 @@ function ChecklistRow({ label, hint, item, onToggle, onNote }: { label: string; 
           </div>
         ) : item?.note ? <div className="small cl-note" onClick={() => setEditing(true)}>📝 {item.note}</div> : null}
       </div>
-      {item?.done && item.date && <span className="muted small nowrap">{fmtDate(item.date)}</span>}
+      {item?.done && item?.date && <span className="muted small nowrap">{fmtDate(item.date)}</span>}
       {!editing && <button className="icon-btn" onClick={() => setEditing(true)} title="Add note"><Pencil size={14} /></button>}
     </li>
   )
@@ -280,7 +295,7 @@ function Details({ s }: { s: Staff }) {
   const [edit, setEdit] = useState(false)
   const [f, setF] = useState<Staff>(s)
   const [profile, setProfile] = useState<Record<string, string>>(s.profile || {})
-  useEffect(() => { setF(s); setProfile(s.profile || {}) }, [s])
+  useEffect(() => { if (!edit) { setF(s); setProfile(s.profile || {}) } }, [s, edit]) // don't wipe typing when data refreshes
 
   const set = (k: keyof Staff) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const v = e.target.value
@@ -292,9 +307,10 @@ function Details({ s }: { s: Staff }) {
         full_name: f.full_name, preferred_name: f.preferred_name || null, ic_no: f.ic_no || null,
         dob: f.dob || dobFromIC(f.ic_no, today), gender: f.gender || null, email: f.email || null, phone: f.phone || null,
         position: f.position, department: f.department || null, employment_type: f.employment_type || null,
-        join_date: f.join_date, probation_months: Number(f.probation_months) || 0, confirmed_date: f.confirmed_date || null,
+        join_date: f.join_date || (null as unknown as string), probation_months: Number(f.probation_months) || 0, confirmed_date: f.confirmed_date || null,
         starting_salary: f.starting_salary === null || (f.starting_salary as unknown) === '' ? null : Number(f.starting_salary),
         annual_leave_override: f.annual_leave_override === null || (f.annual_leave_override as unknown) === '' ? null : Number(f.annual_leave_override),
+        current_title: f.current_title || null, reports_to: f.reports_to || null, contract_end: f.contract_end || null, allowances: f.allowances || null,
         notes: f.notes || null, profile,
       })
       await reload()
@@ -303,7 +319,7 @@ function Details({ s }: { s: Staff }) {
     } catch (e) { toast((e as Error).message, 'error') }
   }
   const del = async () => {
-    if (!confirm(`Permanently delete ${s.full_name} and all their records? To keep history for Form E, use "Record leaving" instead.`)) return
+    if (!await askConfirm(`Permanently delete ${s.full_name} and all their records? To keep history for Form E, use "Record leaving" instead.`)) return
     for (const t of ['salary_changes', 'leave_records', 'letters', 'staff_docs'] as const) {
       const rows = await db.list<{ id: string; file_path?: string }>(t, { staff_id: s.id })
       for (const r of rows) {
@@ -336,11 +352,15 @@ function Details({ s }: { s: Staff }) {
           {F({ label: 'Phone', k: 'phone' })}
           {F({ label: 'Email', k: 'email' })}
           {F({ label: 'Position at joining', k: 'position' })}
+          {F({ label: 'Current title, if changed without a dated letter', k: 'current_title' })}
           {F({ label: 'Department', k: 'department' })}
+          {F({ label: 'Reports to', k: 'reports_to' })}
           {F({ label: 'Employment type', k: 'employment_type' })}
           {F({ label: 'Join date', k: 'join_date', type: 'date' })}
           {F({ label: 'Probation (months)', k: 'probation_months', type: 'number' })}
           {F({ label: 'Confirmed on', k: 'confirmed_date', type: 'date' })}
+          {F({ label: 'Contract ends', k: 'contract_end', type: 'date' })}
+          {F({ label: 'Allowances', k: 'allowances' })}
           {F({ label: 'Starting salary (RM)', k: 'starting_salary', type: 'number' })}
           {F({ label: 'Annual leave entitlement override (days)', k: 'annual_leave_override', type: 'number' })}
           <Field label="Notes" wide>{edit ? <Textarea value={f.notes || ''} onChange={set('notes')} /> : <div className="value pre">{s.notes || '—'}</div>}</Field>
@@ -397,13 +417,14 @@ export function useOpenFile() {
 
 function Documents({ s }: { s: Staff }) {
   const { docs, reload, today } = useData()
+
   const toast = useToast()
   const open = useOpenFile()
   const [upload, setUpload] = useState<string | null>(null)
   const mine = docs.filter((d) => d.staff_id === s.id)
 
   const del = async (d: StaffDoc) => {
-    if (!confirm(`Delete ${d.file_name}?`)) return
+    if (!await askConfirm(`Delete ${d.file_name}?`)) return
     try {
       await db.removeFile(d.file_path).catch(() => {})
       await db.remove('staff_docs', d.id)
@@ -446,6 +467,27 @@ function Documents({ s }: { s: Staff }) {
   )
 }
 
+/** What the staff folder on the office PC holds, by name. The files themselves are not stored here. */
+function FolderDocs({ s }: { s: Staff }) {
+  const { docs } = useData()
+  return (
+    <div className="grid-2">
+      <Card title="Key papers">
+        <ul className="checklist">{TRACKED_DOCS.map((d) => {
+          const ok = hasDocument(s, d.key, docs)
+          return <li key={d.key} className={`cl-row ${ok ? 'done' : ''}`}>{ok ? <CheckCircle2 size={20} className="ok" /> : <Circle size={20} className="muted" />}<span className="grow">{d.label}</span><span className="muted small">{ok ? 'On file' : 'Not found'}</span></li>
+        })}</ul>
+      </Card>
+      <Card title={`In the staff folder (${s.folder?.files.length || 0})`}>
+        {s.folder ? <>
+          <p className="muted small" style={{ marginTop: 0 }}>Kept on the office PC in <code>{s.folder.path}</code></p>
+          {s.folder.files.map((f) => <div key={f.name} className="doc-row"><FileText size={16} className="muted" /><span className="grow ellipsis" title={f.name}>{f.name}</span></div>)}
+        </> : <Empty title="No folder listed for this person" />}
+      </Card>
+    </div>
+  )
+}
+
 function DocRow({ d, onOpen, onDelete }: { d: StaffDoc; onOpen: () => void; onDelete: () => void }) {
   return (
     <div className="doc-row">
@@ -466,7 +508,7 @@ function Pay({ s }: { s: Staff }) {
   const [add, setAdd] = useState(false)
   const mine = changes.filter((c) => c.staff_id === s.id).sort((a, b) => b.effective_date.localeCompare(a.effective_date))
   const del = async (c: SalaryChange) => {
-    if (!confirm('Delete this record?')) return
+    if (!await askConfirm('Delete this record?')) return
     try { await db.remove('salary_changes', c.id); await reload() } catch (e) { toast((e as Error).message, 'error') }
   }
   const toggle = async (c: SalaryChange) => { await db.update<SalaryChange>('salary_changes', c.id, { payroll_updated: !c.payroll_updated }); await reload() }
@@ -484,7 +526,7 @@ function Pay({ s }: { s: Staff }) {
                 <td className="nowrap">{fmtMoney(c.old_salary)} → <strong>{fmtMoney(c.new_salary)}</strong>{c.old_salary && c.new_salary ? <span className="muted small"> (+{(((c.new_salary - c.old_salary) / c.old_salary) * 100).toFixed(1)}%)</span> : null}</td>
                 <td>{c.new_position ? `${c.old_position || ''} → ${c.new_position}` : '—'}</td>
                 <td className="nowrap">{fmtDate(c.signed_date)}</td>
-                <td><label className="check"><input type="checkbox" checked={c.payroll_updated} onChange={() => toggle(c)} /> {c.payroll_updated ? 'Updated' : 'Pending'}</label></td>
+                <td><label className="check"><input type="checkbox" checked={!!c.payroll_updated} onChange={() => toggle(c)} /> {c.payroll_updated ? 'Updated' : c.payroll_updated === null ? 'Not known' : 'Pending'}</label></td>
                 <td><button className="icon-btn" onClick={() => del(c)} title="Delete"><Trash2 size={14} /></button></td>
               </tr>
             ))}
@@ -503,6 +545,7 @@ function Pay({ s }: { s: Staff }) {
 
 function LettersTab({ s }: { s: Staff }) {
   const { letters, settings, reload } = useData()
+  const printLetter = usePrintLetter()
   const [view, setView] = useState<Letter | null>(null)
   const mine = letters.filter((l) => l.staff_id === s.id).sort((a, b) => b.issued_date.localeCompare(a.issued_date))
   const label = (t: string) => LETTER_TYPES.find((x) => x.key === t)?.label || t
@@ -517,7 +560,7 @@ function LettersTab({ s }: { s: Staff }) {
                 <td className="nowrap">{fmtDate(l.issued_date)}</td>
                 <td><strong>{l.title}</strong></td>
                 <td>{label(l.letter_type)}</td>
-                <td className="nowrap"><button className="icon-btn" onClick={(e) => { e.stopPropagation(); printLetter(l.content, settings) }} title="Print / PDF"><Printer size={14} /></button></td>
+                <td className="nowrap"><button className="icon-btn" onClick={(e) => { e.stopPropagation(); printLetter(l.content, settings, `${l.title} ${s.full_name}`) }} title="Print / PDF"><Printer size={14} /></button></td>
               </tr>
             ))}
           </tbody>
@@ -525,8 +568,8 @@ function LettersTab({ s }: { s: Staff }) {
       )}
       {view && (
         <Modal title={`${view.title} · ${fmtDate(view.issued_date)}`} onClose={() => setView(null)} wide footer={<>
-          <button className="btn btn-danger" onClick={async () => { if (confirm('Delete this letter record?')) { await db.remove('letters', view.id); await reload(); setView(null) } }}><Trash2 size={16} /> Delete</button>
-          <button className="btn btn-primary" onClick={() => printLetter(view.content, settings)}><Printer size={16} /> Print / Save PDF</button>
+          <button className="btn btn-danger" onClick={async () => { if (await askConfirm('Delete this letter record?')) { await db.remove('letters', view.id); await reload(); setView(null) } }}><Trash2 size={16} /> Delete</button>
+          <button className="btn btn-primary" onClick={() => printLetter(view.content, settings, `${view.title} ${s.full_name}`)}><Printer size={16} /> {printLabel()}</button>
         </>}>
           <div className="letter-paper" dangerouslySetInnerHTML={{ __html: letterToHTML(view.content) }} />
         </Modal>
@@ -545,13 +588,13 @@ function LeaveTab({ s }: { s: Staff }) {
   const y = parts(today).y
   const [year, setYear] = useState(y)
   const mine = leave.filter((l) => l.staff_id === s.id && (parts(l.start_date).y === year || parts(l.end_date).y === year)).sort((a, b) => b.start_date.localeCompare(a.start_date))
-  const svcYears = between(s.join_date, iso(year, 12, 31)).years
+  const svcYears = !s.join_date ? 0 : between(s.join_date, iso(year, 12, 31)).years
   const stat = statutoryLeave(Math.max(0, svcYears))
   const used = (t: string) => leave.filter((l) => l.staff_id === s.id && l.leave_type === t).reduce((n, l) => n + leaveDaysInRange(l, iso(year, 1, 1), iso(year, 12, 31)), 0)
   const entitlement = s.annual_leave_override ?? stat.annual
 
   const del = async (l: LeaveRecord) => {
-    if (!confirm('Delete this leave record?')) return
+    if (!await askConfirm('Delete this leave record?')) return
     await db.remove('leave_records', l.id)
     await reload()
   }
@@ -564,7 +607,7 @@ function LeaveTab({ s }: { s: Staff }) {
   return (
     <>
       <div className="stats">
-        <div className="stat tone-blue"><div><div className="stat-value">{used('annual')} / {entitlement}</div><div className="stat-label">Annual leave used ({year})</div><div className="stat-hint">{s.annual_leave_override != null ? 'Custom entitlement' : `Statutory minimum (${svcYears} yr service)`}</div></div></div>
+        <div className="stat tone-blue"><div><div className="stat-value">{used('annual')} / {entitlement}</div><div className="stat-label">Annual leave used ({year})</div><div className="stat-hint">{s.annual_leave_override != null ? 'Custom entitlement' : s.join_date ? `Statutory minimum (${svcYears} yr service)` : 'Join date not recorded'}</div></div></div>
         <div className="stat tone-amber"><div><div className="stat-value">{used('mc')} / {stat.sick}</div><div className="stat-label">MC used ({year})</div><div className="stat-hint">Excludes hospitalisation</div></div></div>
         <div className="stat tone-grey"><div><div className="stat-value">{used('emergency')}</div><div className="stat-label">Emergency leave</div></div></div>
         <div className="stat tone-red"><div><div className="stat-value">{used('unpaid')}</div><div className="stat-label">Unpaid leave</div></div></div>
@@ -596,6 +639,31 @@ function LeaveTab({ s }: { s: Staff }) {
       {add && <LeaveModal staffId={s.id} onClose={() => setAdd(false)} />}
       {editRec && <LeaveModal staffId={s.id} record={editRec} onClose={() => setEditRec(null)} />}
     </>
+  )
+}
+
+// ---------- Job description ----------
+
+function JobTab({ s }: { s: Staff }) {
+  const { jds, changes, today, reload } = useData()
+  const toast = useToast()
+  const [own, setOwn] = useState(false)
+  const jd = jobDescriptionFor(s, jds, changes, today)
+  const choose = async (id: string) => {
+    try { await db.update<Staff>('staff', s.id, { jd_id: id || null }); await reload(); toast('Job description set') } catch (e) { toast((e as Error).message, 'error') }
+  }
+  return (
+    <Card title={jd ? <>{jd.title} <JDBadge jd={jd} /></> : 'Job description'} action={<div className="row-gap">
+      <select className="input input-sm" value={s.jd_id || ''} onChange={(e) => choose(e.target.value)} aria-label="Job description used">
+        <option value="">Match by job title</option>
+        {[...jds].sort((a, b) => a.title.localeCompare(b.title)).map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}
+      </select>
+      <button className="btn btn-sm" onClick={() => setOwn(true)}><Plus size={14} /> Write one for this person</button>
+      {jd && <Link className="btn btn-sm" to={`/roles?role=${jd.id}`}>Open role</Link>}
+    </div>}>
+      {jd ? <JDBody jd={jd} /> : <Empty title="No job description matches this title yet">Choose one above or write one.</Empty>}
+      {own && <JDModal onClose={() => setOwn(false)} onSaved={async (j: JobDescription) => { await db.update<Staff>('staff', s.id, { jd_id: j.id }) }} />}
+    </Card>
   )
 }
 
@@ -659,7 +727,7 @@ function LeavingModal({ s, onClose }: { s: Staff; onClose: () => void }) {
   const [letter, setLetter] = useState(!s.end_date)
   const save = async () => {
     try {
-      await db.update<Staff>('staff', s.id, { end_type: f.end_type, end_date: f.end_date, end_reason: f.end_reason || null, offboarding: s.offboarding || {}, profile: { ...(s.profile || {}), resignation_date: f.resignation_date } })
+      await db.update<Staff>('staff', s.id, { status_unclear: false, end_type: f.end_type, end_date: f.end_date, end_reason: f.end_reason || null, offboarding: s.offboarding || {}, profile: { ...(s.profile || {}), resignation_date: f.resignation_date } })
       await reload()
       toast('Leaving recorded — CP22A reminder added')
       onClose()
@@ -667,7 +735,7 @@ function LeavingModal({ s, onClose }: { s: Staff; onClose: () => void }) {
     } catch (e) { toast((e as Error).message, 'error') }
   }
   const undo = async () => {
-    if (!confirm('Remove the leaving record? (e.g. resignation withdrawn)')) return
+    if (!await askConfirm('Remove the leaving record? (e.g. resignation withdrawn)')) return
     await db.update<Staff>('staff', s.id, { end_date: null, end_type: null, end_reason: null })
     await reload()
     onClose()

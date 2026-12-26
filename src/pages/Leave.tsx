@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Plus, Download, Printer, Pencil, Trash2 } from 'lucide-react'
-import { useData } from '../lib/store'
+import { useData, useDownload } from '../lib/store'
+import { askConfirm } from '../components/confirm'
+import { canPrint } from '../lib/browser'
 import { db } from '../lib/db'
-import { PageHead, Card, Empty, downloadFile, toCSV } from '../components/ui'
+import { PageHead, Card, Empty, toCSV } from '../components/ui'
 import { LeaveModal } from '../components/Modals'
 import { LEAVE_TYPES, MONTHS, addMonths, fmtDate, leaveDaysInRange, monthRange, parts, iso, type LeaveRecord } from '../../supabase/functions/_shared/hr.ts'
 
 export default function Leave() {
   const { staff, leave, today, settings, reload } = useData()
+  const download = useDownload()
   const [params, setParams] = useSearchParams()
   const [add, setAdd] = useState(params.get('add') === '1')
   const [edit, setEdit] = useState<LeaveRecord | null>(null)
@@ -26,7 +29,7 @@ export default function Leave() {
   const round = (n: number) => Math.round(n * 10) / 10
 
   const exportCSV = () => {
-    downloadFile(`leave-summary-${month}.csv`, toCSV([
+    download(`leave-summary-${month}.csv`, toCSV([
       [`Leave summary — ${MONTHS[m - 1]} ${y}`],
       ['Staff', ...LEAVE_TYPES.map((lt) => lt.label), 'Total'],
       ...staffIds.map((sid) => {
@@ -41,7 +44,7 @@ export default function Leave() {
   }
 
   const del = async (l: LeaveRecord) => {
-    if (!confirm('Delete this leave record?')) return
+    if (!await askConfirm('Delete this leave record?')) return
     await db.remove('leave_records', l.id)
     await reload()
   }
@@ -50,7 +53,7 @@ export default function Leave() {
     <>
       <PageHead title="Leave & MC" sub="Record each application. The monthly summary builds itself." actions={<>
         <button className="btn" onClick={exportCSV}><Download size={16} /> Export CSV</button>
-        <button className="btn" onClick={() => window.print()}><Printer size={16} /> Print</button>
+        {canPrint() && <button className="btn" onClick={() => window.print()}><Printer size={16} /> Print</button>}
         <button className="btn btn-primary" onClick={() => setAdd(true)}><Plus size={16} /> Record leave / MC</button>
       </>} />
 
