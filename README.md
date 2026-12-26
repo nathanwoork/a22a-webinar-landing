@@ -17,7 +17,8 @@ One place to track every staff member, from offer letter to CP22A.
 - **Compliance**: checks staff records against Malaysian labour, tax and safety rules, lists legal deadlines, and keeps a checklist of company duties.
 - **Good to know**: the rules in plain words, calculators for overtime, notice, leave and lay-off benefits, coming changes, and sources.
 - **Team structure**: staff by department and by reporting line.
-- **Document tracker**: which papers are on file for each person, with a CSV export.
+- **Start a task**: one button on every page for the common jobs (joining, leaving, leave, pay, probation, conduct, letters).
+- **Staff documents**: which papers are on file for each person, with a CSV export.
 - **To confirm**: a list of questions the staff records don't settle. People whose status is unclear are left out of headcounts until settled.
 - **Public holidays and work weeks**: leave days skip public holidays and rest days, with a six-day week for the departments you choose in Settings.
 - **Calendar & email**: add reminders to Google Calendar (one-off or a self-updating feed), and get a weekly reminder email.

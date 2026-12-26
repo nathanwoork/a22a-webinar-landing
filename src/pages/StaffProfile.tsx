@@ -34,6 +34,15 @@ export default function StaffProfile() {
   const nav = useNavigate()
   const s = staff.find((x) => x.id === id)
 
+  // "Start a task" opens the matching form straight away.
+  const task = params.get('do')
+  useEffect(() => {
+    if (!task) return
+    if (['confirm', 'extend', 'leaving', 'todo'].includes(task)) setModal(task)
+    params.delete('do')
+    setParams(params, { replace: true })
+  }, [task, id]) // eslint-disable-line
+
   // Links that point at another tab of the profile already on screen.
   const asked = params.get('tab')
   useEffect(() => { if (asked) setTab(asked as Tab) }, [asked, id])
@@ -151,6 +160,9 @@ function Summary({ s }: { s: Staff }) {
   if (s.end_date) events.push({ date: s.end_date, icon: LogOut, tone: 'red', title: s.end_date < today ? 'Left the company' : 'Last working day', detail: [s.end_type, s.end_reason].filter(Boolean).join(' · '), future: s.end_date > today })
   events.sort((a, b) => a.date.localeCompare(b.date))
 
+  const legal = statutoryLeave(svc?.years || 0)
+  const taken = (k: string) => Math.round(leave.filter((l) => l.staff_id === s.id && l.leave_type === k).reduce((n, l) => n + leaveDaysInRange(l, iso(parts(today).y, 1, 1), iso(parts(today).y, 12, 31)), 0) * 10) / 10
+
   // Leave per year
   const years = Array.from(new Set(leave.filter((l) => l.staff_id === s.id).map((l) => parts(l.start_date).y))).sort((a, b) => b - a)
 
@@ -179,6 +191,7 @@ function Summary({ s }: { s: Staff }) {
           <dt>Probation</dt><dd>{s.confirmed_date ? `Confirmed on ${fmtDate(s.confirmed_date)}` : st === 'confirmed' || !s.join_date ? 'Confirmation date not recorded' : `${s.probation_months} months · ends ${fmtDate(probationEnd(s))}`}</dd>
           {s.contract_end && <><dt>Contract ends</dt><dd>{fmtDate(s.contract_end)}</dd></>}
           <dt>Birthday</dt><dd>{s.dob ? `${fmtDate(s.dob)} · age ${between(s.dob, today).years} · next ${fmtDate(nextAnniversary(s.dob, today))}` : '—'}</dd>
+          <dt>Leave recorded in {parts(today).y}</dt><dd>{taken('annual')} of {s.annual_leave_override ?? legal.annual} annual days, {taken('mc')} of {legal.sick} MC days</dd>
           <dt>Next work anniversary</dt><dd>{st === 'left' || !s.join_date ? '—' : fmtDate(nextAnniversary(s.join_date, addDays(today, 1)))}</dd>
           <dt>IC</dt><dd>{s.ic_no || '—'}</dd>
           {db.mode !== 'claude' && <><dt>Employment form</dt><dd>{s.form_submitted_at ? `Submitted ${fmtDate(s.form_submitted_at.slice(0, 10))}` : s.form_token ? 'Sent, waiting for reply' : 'Not sent'}</dd></>}

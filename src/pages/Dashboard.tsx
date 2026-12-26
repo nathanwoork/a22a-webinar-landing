@@ -1,20 +1,23 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Users, Hourglass, UserPlus, UserMinus, Cake, Award, TrendingUp, FileText, CalendarPlus, CalendarDays, AlertTriangle, Scale, SquareCheckBig, ClipboardList, Mail, LogOut, Receipt, CheckCircle2, Plus } from 'lucide-react'
+import { Users, Hourglass, UserPlus, UserMinus, Cake, Award, TrendingUp, FileText, CalendarPlus, AlertTriangle, ClipboardList, Mail, LogOut, Receipt, CheckCircle2 } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
 import { db } from '../lib/db'
-import { complianceFindings, deadlineReminders } from '../lib/compliance'
-import { dueSoon, todoReminders, useTodos } from '../lib/todos'
+import { complianceFindings } from '../lib/compliance'
+import { dueSoon, useTodos } from '../lib/todos'
+import { TodoRow } from './Todo'
 import { Card, Stat, PageHead, Badge, Empty, Avatar, Tabs } from '../components/ui'
 import {
-  computeReminders, isActive, staffStatus, parts, monthRange, MONTHS, fmtDate, fmtMoney, leaveDaysInRange, LEAVE_TYPES,
-  nextAnniversary, REMINDER_LABEL, addMonths, iso, diffDays, type Reminder, type ReminderKind, type SalaryChange,
+  computeReminders, isActive, staffStatus, parts, monthRange, MONTHS, fmtDate, fmtMoney, LEAVE_TYPES,
+  REMINDER_LABEL, addDays, addMonths, iso, diffDays, type Reminder, type ReminderKind, type SalaryChange,
 } from '../../supabase/functions/_shared/hr.ts'
 
 export const KIND_ICON: Record<ReminderKind, typeof Users> = {
   probation: Hourglass, birthday: Cake, anniversary: Award, rate_change: TrendingUp, cp22: Receipt, cp22a: Receipt,
-  onboarding: ClipboardList, form: Mail, ea_form: FileText, last_day: LogOut, joining: UserPlus, contract: FileText, compliance: Scale, todo: SquareCheckBig,
+  onboarding: ClipboardList, form: Mail, ea_form: FileText, last_day: LogOut, joining: UserPlus, contract: FileText,
 }
+
+const PEOPLE_DATES: ReminderKind[] = ['birthday', 'anniversary', 'joining', 'last_day']
 
 export function gcalLink(r: { title: string; date: string; detail?: string }) {
   const d = r.date.replace(/-/g, '')
@@ -24,7 +27,7 @@ export function gcalLink(r: { title: string; date: string; detail?: string }) {
 }
 
 export default function Dashboard() {
-  const { staff, changes, leave, docs, review, jds, checks, todos, today, reload } = useData()
+  const { staff, changes, leave, docs, review, jds, today, reload } = useData()
   const toast = useToast()
   const { y, m } = parts(today)
   const [horizon, setHorizon] = useState(30)
@@ -40,8 +43,12 @@ export default function Dashboard() {
   const joinedYear = staff.filter((s) => !s.status_unclear && parts(s.join_date).y === y && s.join_date <= today)
   const leftYear = staff.filter((s) => s.end_date && parts(s.end_date).y === y && s.end_date < today)
 
-  const reminders = useMemo(() => [...computeReminders(staff, changes, docs, today, horizon), ...deadlineReminders(checks, today, horizon), ...todoReminders(todos, today, horizon)].sort((a, b) => a.date.localeCompare(b.date)), [staff, changes, docs, checks, todos, today, horizon])
-  const dueCount = dueSoon(useTodos().items, today).length
+  // To-dos have their own card, so this one is only about people.
+  const reminders = useMemo(() => computeReminders(staff, changes, docs, today, horizon).filter((r) => PEOPLE_DATES.includes(r.kind)), [staff, changes, docs, today, horizon])
+  const { items } = useTodos()
+  const dueCount = dueSoon(items, today).length
+  const open = items.filter((t) => !t.done)
+  const next = [...open.filter((t) => t.due && diffDays(today, t.due) <= 30), ...open.filter((t) => !t.due && (t.source === 'own' || t.source === 'staff'))].slice(0, 7)
   const toFix = useMemo(() => complianceFindings({ staff, changes, leave, docs, today }).filter((f) => f.level === 'fix').length, [staff, changes, leave, docs, today])
   const kinds = Array.from(new Set(reminders.map((r) => r.kind)))
   const shown = filter === 'all' ? reminders : reminders.filter((r) => r.kind === filter)
@@ -69,28 +76,10 @@ export default function Dashboard() {
     } catch (e) { toast((e as Error).message, 'error') }
   }
 
-  // Celebrations this month
-  const thisMonth = monthRange(y, m)
-  const celebrations = staff
-    .filter((s) => isActive(s, today))
-    .flatMap((s) => {
-      const out: { s: typeof s; kind: 'birthday' | 'anniversary'; date: string; label: string }[] = []
-      if (s.dob) {
-        const b = nextAnniversary(s.dob, thisMonth.from)
-        if (b <= thisMonth.to) out.push({ s, kind: 'birthday', date: b, label: `Turns ${parts(b).y - parts(s.dob).y}` })
-      }
-      if (!s.join_date) return out
-      const a = nextAnniversary(s.join_date, thisMonth.from)
-      const yrs = parts(a).y - parts(s.join_date).y
-      if (a <= thisMonth.to && yrs >= 1) out.push({ s, kind: 'anniversary', date: a, label: `${yrs} year${yrs > 1 ? 's' : ''} of service` })
-      return out
-    })
-    .sort((a, b) => a.date.localeCompare(b.date))
-
-  // Leave this month
-  const leaveTotals = LEAVE_TYPES.map((t) => ({
-    ...t, days: leave.filter((l) => l.leave_type === t.key).reduce((n, l) => n + leaveDaysInRange(l, thisMonth.from, thisMonth.to), 0),
-  })).filter((t) => t.days > 0)
+  // Who is away, today and in the coming week
+  const weekEnd = addDays(today, 7)
+  const away = leave.filter((l) => l.end_date >= today && l.start_date <= weekEnd && byId.has(l.staff_id)).sort((a, b) => a.start_date.localeCompare(b.start_date))
+  const awayNow = away.filter((l) => l.start_date <= today).length
 
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
@@ -99,36 +88,31 @@ export default function Dashboard() {
     <>
       <PageHead
         title={greet}
-        sub={`Here's what needs your attention · ${fmtDate(today)}`}
-        actions={<>
-          <Link to="/leave?add=1" className="btn"><CalendarDays size={16} /> Record leave</Link>
-          <Link to="/letters" className="btn"><FileText size={16} /> Issue letter</Link>
-          <Link to="/staff/new" className="btn btn-primary"><Plus size={16} /> Add staff</Link>
-        </>}
+        sub={dueCount ? `${dueCount} ${dueCount > 1 ? 'things are' : 'thing is'} due this week or past the date · ${fmtDate(today)}` : `Nothing is due this week · ${fmtDate(today)}`}
       />
 
-      {(dueCount > 0 || openReview > 0 || draftJds > 0 || toFix > 0) && (
-        <div className="callout"><strong>Needs your attention</strong><ul>
-          {dueCount > 0 && <li><Link to="/todo">{dueCount} {dueCount > 1 ? 'to-dos are' : 'to-do is'} due within 7 days or past the date</Link>.</li>}
-          {toFix > 0 && <li><Link to="/compliance">{toFix} legal {toFix > 1 ? 'points' : 'point'} to fix</Link> on the Compliance page.</li>}
-          {openReview > 0 && <li><Link to="/review">{openReview} details to confirm</Link> that the staff files don't settle.</li>}
-          {draftJds > 0 && <li><Link to="/roles">{draftJds} job descriptions are drafts</Link> waiting for your review.</li>}
-        </ul></div>
-      )}
-
       <div className="stats">
-        <Stat label="Active staff" value={active.length} hint={unclear.length ? `Plus ${unclear.length} to confirm` : undefined} icon={<Users size={20} />} tone="blue" />
-        <Stat label="On probation" value={probation.length} icon={<Hourglass size={20} />} tone="amber" />
-        <Stat label={`Joined in ${y}`} value={joinedYear.length} icon={<UserPlus size={20} />} tone="green" />
-        <Stat label={`Left in ${y}`} value={leftYear.length} icon={<UserMinus size={20} />} tone="grey" />
+        <Stat to="/staff" label="Active staff" value={active.length} hint={unclear.length ? `Plus ${unclear.length} to confirm` : undefined} icon={<Users size={20} />} tone="blue" />
+        <Stat to="/staff?status=probation" label="On probation" value={probation.length} icon={<Hourglass size={20} />} tone="amber" />
+        <Stat to="/staff?status=joined" label={`Joined in ${y}`} value={joinedYear.length} icon={<UserPlus size={20} />} tone="green" />
+        <Stat to="/staff?status=left" label={`Left in ${y}`} value={leftYear.length} icon={<UserMinus size={20} />} tone="grey" />
       </div>
 
       <div className="cols-2">
         <div className="col">
+        <Card title="Do next" action={<Link to="/todo" className="link">All {open.length} to-dos →</Link>}>
+          {next.length === 0 ? <Empty icon={<CheckCircle2 size={28} />} title="Nothing due in the next 30 days" /> : <ul className="review-list">{next.map((t) => <TodoRow key={t.id} t={t} />)}</ul>}
+          {(toFix > 0 || openReview > 0 || draftJds > 0) && <div className="when-ready">
+            <strong className="small">Also open</strong>
+            {toFix > 0 && <Link to="/compliance">{toFix} legal {toFix > 1 ? 'points' : 'point'} to fix</Link>}
+            {openReview > 0 && <Link to="/review">{openReview} details to confirm</Link>}
+            {draftJds > 0 && <Link to="/todo?show=jd">{draftJds} job {draftJds > 1 ? 'descriptions' : 'description'} to review</Link>}
+          </div>}
+        </Card>
         <Card
-          title={<>Reminders <Badge tone="blue">{reminders.length}</Badge></>}
+          title={<>People dates <Badge tone="blue">{reminders.length}</Badge></>}
           action={
-            <select className="input input-sm" value={horizon} onChange={(e) => setHorizon(+e.target.value)} aria-label="Reminder window">
+            <select className="input input-sm" value={horizon} onChange={(e) => setHorizon(+e.target.value)} aria-label="How far ahead">
               <option value={7}>Next 7 days</option>
               <option value={30}>Next 30 days</option>
               <option value={60}>Next 60 days</option>
@@ -143,7 +127,7 @@ export default function Dashboard() {
             </div>
           )}
           {shown.length === 0 ? (
-            <Empty icon={<CheckCircle2 size={28} />} title="All clear">Nothing due in this window.</Empty>
+            <Empty icon={<CheckCircle2 size={28} />} title="No dates in this window">Birthdays, work anniversaries, first days and last days show here.</Empty>
           ) : (
             <ul className="reminders">
               {shown.map((r) => <ReminderRow key={r.id} r={r} today={today} />)}
@@ -153,12 +137,29 @@ export default function Dashboard() {
         </div>
 
         <div className="col">
+        <Card title={awayNow ? `Away today (${awayNow})` : 'Away this week'} action={<Link to="/leave?add=1" className="link">Record leave →</Link>}>
+          {away.length === 0 ? <Empty title="No leave recorded for the next 7 days" /> : (
+            <ul className="people">
+              {away.map((l) => { const p = byId.get(l.staff_id)!; return (
+                <li key={l.id}>
+                  <Avatar name={p.full_name} size={34} />
+                  <div className="grow">
+                    <Link to={`/staff/${p.id}?tab=leave`}><strong>{p.preferred_name || p.full_name}</strong></Link>
+                    <div className="muted small">{LEAVE_TYPES.find((t) => t.key === l.leave_type)?.label}{p.department ? ` · ${p.department}` : ''}</div>
+                  </div>
+                  <span className={`date-pill ${l.start_date <= today ? 'today' : ''}`}>{l.start_date <= today ? `Back after ${fmtDate(l.end_date).slice(0, 5)}` : `From ${fmtDate(l.start_date).slice(0, 5)}`}</span>
+                </li>
+              ) })}
+            </ul>
+          )}
+        </Card>
+
         <Card
-          title={<>Rate changes · {MONTHS[rm - 1]}</>}
+          title={<>Pay changes · {MONTHS[rm - 1]}</>}
           action={<Tabs tabs={[{ key: 'this', label: `This month (${thisCount})` }, { key: 'next', label: `Next month (${nextCount})` }]} value={rateMonth} onChange={setRateMonth} />}
         >
           {rateChanges.length === 0 ? (
-            <Empty title={`No rate changes effective in ${MONTHS[rm - 1]}`}>Record increments in <Link to="/salary">Increments</Link>.</Empty>
+            <Empty title={`No pay changes start in ${MONTHS[rm - 1]}`}>Record them in <Link to="/salary">Pay changes</Link>.</Empty>
           ) : (
             <div className="table-wrap"><table className="table compact">
               <thead><tr><th>Staff</th><th>Old → New</th><th>Effective</th><th title="Payroll updated">Payroll</th></tr></thead>
@@ -183,32 +184,6 @@ export default function Dashboard() {
           <div className="mw-rows">{depts.map(([d, n]) => <div className="mw-row" key={d}><span className="mw-lab">{d}</span><span className="mw-track"><span className="mw-fill mw-y" style={{ width: `${(n / depts[0][1]) * 100}%` }} /></span><span className="mw-val">{n}</span></div>)}</div>
         </Card>}
 
-        <Card title={`Celebrations in ${MONTHS[m - 1]}`}>
-          {celebrations.length === 0 ? <Empty title="No birthdays or anniversaries this month" /> : (
-            <ul className="people">
-              {celebrations.map((c) => (
-                <li key={c.kind + c.s.id}>
-                  <Avatar name={c.s.full_name} size={34} />
-                  <div className="grow">
-                    <Link to={`/staff/${c.s.id}`}><strong>{c.s.preferred_name || c.s.full_name}</strong></Link>
-                    <div className="muted small">{c.kind === 'birthday' ? '🎂 Birthday' : '🏅 Work anniversary'} · {c.label}</div>
-                  </div>
-                  <span className={`date-pill ${c.date === today ? 'today' : c.date < today ? 'past' : ''}`}>{c.date === today ? 'Today' : fmtDate(c.date).slice(0, 5)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card title={`Leave & MC · ${MONTHS[m - 1]}`} action={<Link to="/leave" className="link">Monthly summary →</Link>}>
-          {leaveTotals.length === 0 ? <Empty title="No leave recorded this month" /> : (
-            <div className="leave-mini">
-              {leaveTotals.map((t) => (
-                <div key={t.key} className={`leave-chip lt-${t.key}`}><strong>{t.days}</strong><span>{t.label}</span></div>
-              ))}
-            </div>
-          )}
-        </Card>
         </div>
       </div>
     </>

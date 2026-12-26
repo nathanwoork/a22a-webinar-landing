@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Plus, Download, Printer, Pencil, Trash2 } from 'lucide-react'
 import { useData, useDownload } from '../lib/store'
@@ -14,6 +14,7 @@ export default function Leave() {
   const download = useDownload()
   const [params, setParams] = useSearchParams()
   const [add, setAdd] = useState(params.get('add') === '1')
+  useEffect(() => { if (params.get('add')) setAdd(true) }, [params])
   const [edit, setEdit] = useState<LeaveRecord | null>(null)
   const t = parts(today)
   const [month, setMonth] = useState(iso(t.y, t.m, 1).slice(0, 7))

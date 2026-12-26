@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { Link } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { STATUS_LABEL, type StaffStatus } from '../../supabase/functions/_shared/hr.ts'
 
@@ -16,17 +17,18 @@ export function Card({ title, action, children, className = '' }: { title?: Reac
   )
 }
 
-export function Stat({ label, value, hint, tone = 'blue', icon }: { label: string; value: ReactNode; hint?: ReactNode; tone?: string; icon?: ReactNode }) {
-  return (
-    <div className={`stat tone-${tone}`}>
+export function Stat({ label, value, hint, tone = 'blue', icon, to }: { to?: string; label: string; value: ReactNode; hint?: ReactNode; tone?: string; icon?: ReactNode }) {
+  const body = (
+    <>
       {icon && <div className="stat-icon">{icon}</div>}
       <div>
         <div className="stat-value">{value}</div>
         <div className="stat-label">{label}</div>
         {hint && <div className="stat-hint">{hint}</div>}
       </div>
-    </div>
+    </>
   )
+  return to ? <Link to={to} className={`stat stat-link tone-${tone}`}>{body}</Link> : <div className={`stat tone-${tone}`}>{body}</div>
 }
 
 export function Badge({ children, tone = 'grey' }: { children: ReactNode; tone?: string }) {

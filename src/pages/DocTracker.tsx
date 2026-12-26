@@ -23,7 +23,7 @@ export default function DocTracker() {
   ]), 'text/csv')
   return (
     <>
-      <PageHead title="Document tracker" sub="Which papers are on file for each person." actions={<button className="btn" onClick={exportCSV}><Download size={16} /> Export CSV</button>} />
+      <PageHead title="Staff documents" sub="Which papers are on file for each person." actions={<button className="btn" onClick={exportCSV}><Download size={16} /> Export CSV</button>} />
       <Card>
         <div className="filters">
           <select className="input" value={missing} onChange={(e) => setMissing(e.target.value)} aria-label="Missing document"><option value="">Everyone</option>{TRACKED_DOCS.map((d) => <option key={d.key} value={d.key}>Missing {d.label}</option>)}</select>

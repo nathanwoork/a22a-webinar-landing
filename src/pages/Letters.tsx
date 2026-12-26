@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Printer, Save, FileText, Wand2 } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
 import { canPrint, saveFile } from '../lib/browser'
@@ -73,7 +73,25 @@ function autoValues(s: Staff | undefined, settings: Settings, ctx: { changes: Pa
   return v
 }
 
-export default function Letters() {
+/** Starts afresh when a link asks for another person or letter. */
+export default function LettersRoute() {
+  return <Letters key={useLocation().search} />
+}
+
+/** When to use each letter, shown once it is chosen. */
+const WHEN: Record<string, string> = {
+  offer: 'Send before the first day. Stamp the signed copy within 30 days.',
+  confirmation: 'After probation. Record the confirmation on the profile first.',
+  probation_extension: 'Give it before probation ends. Extend it on the profile first.',
+  show_cause: 'The first step for misconduct. It asks for a written explanation before you decide anything.',
+  warning: 'After a show cause letter, once you have read the reply.',
+  increment: 'Record the pay change first, and the figures fill in here.',
+  promotion: 'Record the pay change first, and the figures fill in here.',
+  resignation_acceptance: 'After a resignation. Record the last day on the profile first.',
+  service: 'For someone leaving, or on request.',
+}
+
+function Letters() {
   const { staff, templates, settings, changes, letters, today, reload } = useData()
   const toast = useToast()
   const printLetter = usePrintLetter()
@@ -141,7 +159,7 @@ export default function Letters() {
                 {sorted.map((x) => <option key={x.id} value={x.id}>{x.full_name}</option>)}
               </Select>
             </Field>
-            <Field label="Letter">
+            <Field label="Letter" hint={WHEN[type]}>
               <Select value={type} onChange={(e) => setType(e.target.value)}>
                 <option value="">Select letter…</option>
                 {LETTER_TYPES.map((t) => <option key={t.key} value={t.key} disabled={!templates.some((x) => x.letter_type === t.key)}>{t.label}</option>)}

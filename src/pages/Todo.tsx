@@ -79,7 +79,7 @@ export function TodoModal({ todo, staffId, onClose }: { todo?: OwnTodo; staffId?
     </>}>
       <form id="todoform" className="form-grid" onSubmit={save}>
         <Field label="What needs doing *" wide><Input required autoFocus value={f.title} onChange={set('title')} /></Field>
-        <Field label="Due date" hint="Shows in the dashboard reminders"><Input type="date" value={f.due} onChange={set('due')} /></Field>
+        <Field label="Due date" hint="Shows on the home page as it gets close"><Input type="date" value={f.due} onChange={set('due')} /></Field>
         <Field label="About" hint="Also shows on their profile"><Select value={f.staff_id} onChange={set('staff_id')}><option value="">Nobody in particular</option>{[...staff].sort((a, b) => a.full_name.localeCompare(b.full_name)).map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</Select></Field>
         <Field label="Link" hint="A file, folder or website that goes with it" wide><Input inputMode="url" placeholder="https://" value={f.url} onChange={set('url')} /></Field>
         <Field label="Notes" wide><Textarea value={f.detail} onChange={set('detail')} /></Field>
@@ -106,7 +106,7 @@ export default function Todo() {
   const show = (params.get('show') || 'all') as TodoSource | 'all'
   const view = params.get('view') === 'done' ? 'done' : 'open'
   const go = (patch: Record<string, string>) => setParams({ ...Object.fromEntries(params), ...patch }, { replace: true })
-  useEffect(() => { if (params.get('add')) { setAdd(true); params.delete('add'); setParams(params, { replace: true }) } }, []) // eslint-disable-line
+  useEffect(() => { if (params.get('add')) { setAdd(true); params.delete('add'); setParams(params, { replace: true }) } }, [params]) // eslint-disable-line
 
   const open = items.filter((t) => !t.done), done = items.filter((t) => t.done)
   const pool = view === 'open' ? open : done

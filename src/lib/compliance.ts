@@ -1,7 +1,7 @@
 // Labour-law checks and company deadlines. Figures were checked on RULES_CHECKED; review them when the law changes.
 import {
   addDays, addMonths, between, currentPosition, currentSalary, diffDays, fmtDate, fmtMoney, hasDocument, isActive, iso, leaveDaysInRange, parts,
-  probationEnd, salaryIsStale, staffStatus, statutoryLeave, MONTHS, type LeaveRecord, type Reminder, type SalaryChange, type Staff, type StaffDoc,
+  probationEnd, salaryIsStale, staffStatus, statutoryLeave, MONTHS, type LeaveRecord, type SalaryChange, type Staff, type StaffDoc,
 } from '../../supabase/functions/_shared/hr.ts'
 
 export const RULES_CHECKED = '2026-12-26'
@@ -187,13 +187,6 @@ export function findingKey(f: Finding) {
 }
 export const checkedFinding = (f: Finding, checks: ComplianceCheck[]) =>
   f.level === 'check' ? checks.find((c) => c.key === findingKey(f)) : undefined
-
-export function deadlineReminders(checks: ComplianceCheck[], today: string, days: number): Reminder[] {
-  const done = new Set(checks.map((c) => c.key))
-  return deadlines(today, addDays(today, days)).filter((d) => !done.has(d.key)).map((d) => ({
-    id: `law-${d.key}`, kind: 'compliance' as const, date: d.date, title: d.title, detail: d.detail, urgent: diffDays(today, d.date) <= 7,
-  }))
-}
 
 /** One-off company duties that records alone can't prove. `repeat` = months before it should be looked at again. */
 export const DUTIES: { group: string; items: { key: string; title: string; detail: string; law: string; repeat: number }[] }[] = [

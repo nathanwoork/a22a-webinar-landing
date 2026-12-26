@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Plus, Trash2, TrendingUp } from 'lucide-react'
 import { useData, useToast } from '../lib/store'
 import { askConfirm } from '../components/confirm'
@@ -12,6 +12,8 @@ export default function Salary() {
   const { staff, changes, today, reload } = useData()
   const toast = useToast()
   const [add, setAdd] = useState(false)
+  const [params, setParams] = useSearchParams()
+  useEffect(() => { if (params.get('add')) { setAdd(true); setParams({}, { replace: true }) } }, [params]) // eslint-disable-line
   const t = parts(today)
   const [month, setMonth] = useState(iso(t.y, t.m, 1).slice(0, 7))
   const [y, m] = month.split('-').map(Number)
@@ -51,8 +53,8 @@ export default function Salary() {
 
   return (
     <>
-      <PageHead title="Increments & rate changes" sub="Staff sign the letter one month, the new rate starts later. This page shows how many staff change rate in each payroll month." actions={
-        <button className="btn btn-primary" onClick={() => setAdd(true)}><Plus size={16} /> Record increment / promotion</button>
+      <PageHead title="Pay changes" sub="Raises, promotions and other changes, by the payroll month they start." actions={
+        <button className="btn btn-primary" onClick={() => setAdd(true)}><Plus size={16} /> Record a pay change</button>
       } />
 
       <div className="month-bar">

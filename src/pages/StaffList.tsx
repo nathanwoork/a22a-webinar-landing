@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Download, Users } from 'lucide-react'
 import { useData, useDownload } from '../lib/store'
 import { PageHead, Card, StatusBadge, Avatar, Empty, Input, toCSV } from '../components/ui'
@@ -10,7 +10,11 @@ export default function StaffList() {
   const nav = useNavigate()
   const download = useDownload()
   const [q, setQ] = useState('')
-  const [status, setStatus] = useState<'current' | StaffStatus | 'all'>('current')
+  const [params] = useSearchParams()
+  const asked = (params.get('status') || 'current') as 'current' | 'joined' | StaffStatus | 'all'
+  const [status, setStatus] = useState(asked)
+  useEffect(() => { setStatus(asked) }, [asked])
+  const [sort, setSort] = useState<'name' | 'newest' | 'longest'>('name')
   const [dept, setDept] = useState('')
 
   const depts = Array.from(new Set(staff.map((s) => s.department).filter(Boolean))) as string[]
@@ -20,12 +24,12 @@ export default function StaffList() {
     return staff
       .map((s) => ({ s, st: staffStatus(s, today) }))
       .filter(({ s, st }) =>
-        (status === 'all' || (status === 'current' ? st !== 'left' : st === status)) &&
+        (status === 'all' || (status === 'current' ? st !== 'left' : status === 'joined' ? !s.status_unclear && s.join_date.slice(0, 4) === today.slice(0, 4) && s.join_date <= today : st === status)) &&
         (!dept || s.department === dept) &&
         (!t || [s.full_name, s.preferred_name, s.ic_no, s.position, s.email].some((v) => v?.toLowerCase().includes(t))),
       )
-      .sort((a, b) => a.s.full_name.localeCompare(b.s.full_name))
-  }, [staff, q, status, dept, today])
+      .sort((a, b) => (sort === 'newest' ? b.s.join_date.localeCompare(a.s.join_date) : sort === 'longest' ? (a.s.join_date || '9').localeCompare(b.s.join_date || '9') : 0) || a.s.full_name.localeCompare(b.s.full_name))
+  }, [staff, q, status, dept, sort, today])
 
   const exportCSV = () => {
     download(`staff-list-${today}.csv`, toCSV([
@@ -43,14 +47,18 @@ export default function StaffList() {
       <Card>
         <div className="filters">
           <Input placeholder="Filter by name, IC, position…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="input" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+          <select className="input" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
             <option value="current">Current staff</option>
+            <option value="joined">Joined this year</option>
             <option value="all">All (incl. left)</option>
             {(Object.keys(STATUS_LABEL) as StaffStatus[]).map((k) => <option key={k} value={k}>{STATUS_LABEL[k]}</option>)}
           </select>
           <select className="input" value={dept} onChange={(e) => setDept(e.target.value)}>
             <option value="">All departments</option>
             {depts.map((d) => <option key={d}>{d}</option>)}
+          </select>
+          <select className="input" aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+            <option value="name">Sort by name</option><option value="newest">Newest first</option><option value="longest">Longest serving first</option>
           </select>
         </div>
         {rows.length === 0 ? <Empty icon={<Users size={28} />} title="No staff match">Try another filter, or add a new staff member.</Empty> : (

@@ -6,7 +6,7 @@ import { db } from './db'
 import { checkedFinding, complianceFindings, deadlines, dutyState, DUTIES, findingKey, STAMP_EXEMPT, type ComplianceCheck } from './compliance'
 import {
   addDays, diffDays, fmtDate, fmtMoney, iso, OFFBOARDING_TASKS, ONBOARDING_TASKS, parts, probationEnd, staffStatus,
-  type Checklist, type JobDescription, type Reminder, type ReviewItem, type SalaryChange, type Staff,
+  type Checklist, type JobDescription, type ReviewItem, type SalaryChange, type Staff,
 } from '../../supabase/functions/_shared/hr.ts'
 
 export interface OwnTodo {
@@ -22,7 +22,7 @@ export interface OwnTodo {
 }
 
 export type TodoSource = 'own' | 'staff' | 'legal' | 'question' | 'jd'
-export const SOURCE_LABEL: Record<TodoSource, string> = { own: 'My own', staff: 'Staff tasks', legal: 'Legal', question: 'Questions', jd: 'Job descriptions' }
+export const SOURCE_LABEL: Record<TodoSource, string> = { own: 'My own', staff: 'Staff tasks', legal: 'Legal', question: 'To confirm', jd: 'Job descriptions' }
 
 export interface TodoItem {
   id: string
@@ -156,10 +156,3 @@ export function useTodos() {
 
 /** Open items that are past their date or due in the next 7 days. */
 export const dueSoon = (items: TodoItem[], today: string) => items.filter((t) => !t.done && t.due && diffDays(today, t.due) <= 7)
-
-/** The person's own dated to-dos, for the dashboard reminders. The rest already have reminders of their own. */
-export function todoReminders(todos: OwnTodo[], today: string, days: number): Reminder[] {
-  return todos.filter((t) => !t.done && t.due && t.due <= addDays(today, days)).map((t) => ({
-    id: `todo-${t.id}`, kind: 'todo' as const, staff_id: t.staff_id || undefined, date: t.due!, title: t.title, detail: t.detail || undefined, urgent: diffDays(today, t.due!) <= 1,
-  }))
-}
