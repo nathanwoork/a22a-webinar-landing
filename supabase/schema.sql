@@ -207,6 +207,11 @@ begin
   end loop;
 end $$;
 
+-- Signed-in users reach the tables only through the policy above; anonymous visitors have no access at all.
+revoke all on all tables in schema public from anon;
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+
 -- ---------- Public employment form (no login) ----------
 -- New hires only ever see their own name/position/join date, and only via their secret token.
 create or replace function public.get_employment_form(p_token uuid)
