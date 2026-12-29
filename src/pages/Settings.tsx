@@ -143,7 +143,7 @@ function Team() {
   useEffect(() => { load() }, [])
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
-    try { await db.insert('admins', { email: email.trim().toLowerCase() }); setEmail(''); load(); toast('Added. They can now create an account with this email and sign in.') } catch (err) { toast((err as Error).message, 'error') }
+    try { await db.insert('admins', { email: email.trim().toLowerCase() }); setEmail(''); load(); toast('Added. Now create their login in Supabase.') } catch (err) { toast((err as Error).message, 'error') }
   }
   const del = async (id: string, em: string) => {
     if (admins.length <= 1) return toast('Keep at least one admin', 'error')
@@ -152,15 +152,35 @@ function Team() {
     load()
   }
   return (
+    <>
     <Card title="Who can access the dashboard">
       {db.mode === 'demo' && <p className="warn-text">Demo mode has no logins. Team access works once Supabase is connected.</p>}
-      <p className="muted">Only emails on this list can see staff data, even if someone else creates an account. To add an HR/admin colleague: add their email here, then ask them to open the dashboard and choose <em>Create an account</em>.</p>
+      <p className="muted">Only emails on this list can open the dashboard. To let a colleague in, add their email here first. Then, in Supabase, open <em>Authentication → Users → Add user</em>, use the same email and give them a first password.</p>
       <ul className="team">
         {admins.map((a) => <li key={a.id}><Mail size={16} className="muted" /> <span className="grow">{a.email}</span><button className="icon-btn" onClick={() => del(a.id, a.email)} title="Remove"><Trash2 size={14} /></button></li>)}
       </ul>
       <form className="copy-row" onSubmit={add}>
         <Input type="email" required placeholder="colleague@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
         <button className="btn btn-primary"><Plus size={16} /> Add admin</button>
+      </form>
+    </Card>
+    {db.mode === 'supabase' && <Password />}
+    </>
+  )
+}
+
+function Password() {
+  const toast = useToast()
+  const [pw, setPw] = useState('')
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    try { await db.changePassword(pw); setPw(''); toast('Password changed') } catch (err) { toast((err as Error).message, 'error') }
+  }
+  return (
+    <Card title="Change your password">
+      <form className="copy-row" onSubmit={save}>
+        <Input type="password" required minLength={12} autoComplete="new-password" placeholder="At least 12 characters" aria-label="New password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        <button className="btn btn-primary">Change password</button>
       </form>
     </Card>
   )

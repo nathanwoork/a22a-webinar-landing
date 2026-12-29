@@ -74,7 +74,20 @@ export interface ReviewItem {
   answer?: string | null
   /** Onboarding task this question is about. Ticking that task settles the question too. */
   task?: string | null
+  /** Staff details that answer it. The question closes by itself once they are all filled in. */
+  fields?: AskField[] | null
+  done_on?: string | null
   created_at?: string
+}
+
+export type AskField = 'position' | 'join_date' | 'confirmed_date'
+export const ASK_LABEL: Record<AskField, string> = { position: 'Role', join_date: 'Join date', confirmed_date: 'Confirmed on' }
+
+export const hasDetail = (s: Staff, k: AskField) => ![undefined, null, '', NO_DATA, 'Not recorded'].includes(s[k])
+
+/** True once the staff record itself holds what the question asks for. */
+export function answeredByRecord(r: ReviewItem, s?: Staff) {
+  return !!s && !!r.fields?.length && r.fields.every((k) => hasDetail(s, k))
 }
 
 export type ChangeType = 'increment' | 'promotion' | 'adjustment' | 'decrement'

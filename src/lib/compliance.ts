@@ -179,6 +179,9 @@ export function deadlines(from: string, to: string): Deadline[] {
   return out.filter((d) => d.date >= from && d.date <= to).sort((a, b) => a.date.localeCompare(b.date))
 }
 
+/** Where the open list starts: last month's dates stay on it until they are ticked. */
+export const deadlinesFrom = (today: string) => addDays(today, -31)
+
 /** Ties a "checked" tick to the people it covered, so the point opens again when they change. */
 export function findingKey(f: Finding) {
   let h = 5381

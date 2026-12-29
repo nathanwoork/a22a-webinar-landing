@@ -137,6 +137,8 @@ h1{font-size:26px;font-weight:600;letter-spacing:-.01em}
 .num-in{width:84px;text-align:right;margin-left:auto}
 /* To-do */
 .todo-answer{margin-top:6px;max-width:520px}
+.todo-fields{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.todo-fields>*{flex:1 1 170px;max-width:250px;min-width:0}
 .todo-find{max-width:320px;margin-bottom:14px}
 /* Profiles */
 .stack{display:flex;flex-direction:column;gap:16px;min-width:0}

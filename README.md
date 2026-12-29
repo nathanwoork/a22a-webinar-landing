@@ -51,13 +51,15 @@ The app opens in **demo mode** with sample staff, so you can try everything stra
 
 **Option B: Vercel.** Import the repo, keep the defaults (Vite), and add the same two environment variables.
 
+**Option C: Netlify (used for the real dashboard).** `netlify.toml` holds the build settings and security headers. Add the same two environment variables in Netlify. This build never falls back to sample staff.
+
 If you skip the environment variables, open the dashboard and go to **Settings → Connection & backup**, then paste the URL and anon key. They're saved in that browser.
 
 ### 3. Sign in
 
-Open the dashboard, choose **Create an account** with the email you added as admin, confirm it from your inbox, and sign in.
+In Supabase, open **Authentication → Sign In / Providers** and turn off **Allow new users to sign up**. Then open **Authentication → Users → Add user**, enter the email you added as admin and a password, and tick **Auto confirm user**. Sign in to the dashboard with those.
 
-To add HR/admin colleagues: **Settings → Team → Add admin**, then they create an account with that email. Only emails on this list can see any data, even if someone else signs up.
+To add HR/admin colleagues: first **Settings → Team → Add admin** in the dashboard, then **Add user** in Supabase with the same email and a first password. They can change it under **Settings → Team**. The database refuses accounts for emails that are not on the list.
 
 > The anon key is designed to be public. Staff data is protected by login plus the admin list, enforced inside the database by row-level security. Uploaded files are in a private bucket and open through short-lived links only.
 

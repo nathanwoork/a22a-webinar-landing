@@ -1,0 +1,19 @@
+# The real dashboard. VITE_STORAGE=supabase makes a build that never shows sample staff.
+# Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Netlify, not here.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  VITE_STORAGE = "supabase"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security = "max-age=31536000"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"

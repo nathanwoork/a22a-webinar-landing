@@ -137,6 +137,7 @@ export function claudeDB(store: ClaudeStore): DB {
     async session() { return { user: { email: '' } } as unknown as Session },
     onAuth() { return () => {} },
     async signIn() {},
+    async changePassword() {},
     async signUp() {},
     async resetPassword() {},
     async signOut() {},

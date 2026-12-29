@@ -14,11 +14,28 @@ create table if not exists public.admins (
   created_at timestamptz not null default now()
 );
 
--- True when the signed-in user's email is on the admin list.
+-- True when the signed-in user's confirmed email is on the admin list.
 create or replace function public.is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.admins where lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')));
+  select exists (
+    select 1 from public.admins a join auth.users u on lower(u.email) = lower(a.email)
+    where u.id = auth.uid() and u.email_confirmed_at is not null
+  );
 $$;
+
+-- Accounts can only be made for emails already on the list, whatever the sign-up setting says.
+create or replace function public.only_listed_emails() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from public.admins where lower(email) = lower(coalesce(new.email, ''))) then
+    raise exception 'This email is not on the access list.';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.only_listed_emails() from public, anon, authenticated;
+drop trigger if exists only_listed_emails on auth.users;
+create trigger only_listed_emails before insert or update of email on auth.users
+  for each row execute function public.only_listed_emails();
 
 -- ---------- Tables ----------
 create table if not exists public.staff (
@@ -169,7 +186,10 @@ create table if not exists public.todos (
   done_on date,
   created_at timestamptz not null default now()
 );
-alter table public.review_items add column if not exists task text;
+alter table public.review_items
+  add column if not exists task text,
+  add column if not exists fields jsonb,
+  add column if not exists done_on date;
 
 create index if not exists salary_changes_staff_idx on public.salary_changes(staff_id);
 create index if not exists leave_records_staff_idx on public.leave_records(staff_id);
@@ -263,5 +283,5 @@ create policy "staff-files intake upload" on storage.objects for insert to anon,
 -- =====================================================================
 -- FIRST ADMIN — replace with your email, then run this line:
 --   insert into public.admins (email) values ('you@example.com') on conflict do nothing;
--- Then open the dashboard, choose "Create an account" with that same email, and sign in.
+-- Then add yourself under Authentication → Users → Add user, with that same email and a password you choose.
 -- =====================================================================

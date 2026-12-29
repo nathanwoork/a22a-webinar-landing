@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { useData, useDownload, useToast } from '../lib/store'
 import { db } from '../lib/db'
-import { checkedFinding, complianceFindings, deadlines, findingKey, dutyState, DUTIES, RULES_CHECKED, type ComplianceCheck, type Finding, type Level } from '../lib/compliance'
+import { checkedFinding, complianceFindings, deadlines, deadlinesFrom, findingKey, dutyState, DUTIES, RULES_CHECKED, type ComplianceCheck, type Finding, type Level } from '../lib/compliance'
 import { Badge, Card, PageHead, Stat, Tabs, toCSV } from '../components/ui'
 import { addDays, addMonths, buildICS, diffDays, fmtDate, iso, parts } from '../../supabase/functions/_shared/hr.ts'
 
@@ -44,7 +44,7 @@ export default function Compliance() {
   const [busy, setBusy] = useState('')
   const findings = useMemo(() => complianceFindings({ settings, staff, changes, leave, docs, today }), [settings, staff, changes, leave, docs, today])
   const { y, m } = parts(today)
-  const list = deadlines(iso(y, m, 1), addMonths(today, 6))
+  const list = deadlines(deadlinesFrom(today), addMonths(today, 6)).filter((d) => d.date >= iso(y, m, 1) || !checks.some((c) => c.key === d.key))
   const doneKeys = new Map(checks.map((c) => [c.key, c]))
   const open = list.filter((d) => !doneKeys.has(d.key))
   const soon = open.filter((d) => d.date >= today && diffDays(today, d.date) <= 30)

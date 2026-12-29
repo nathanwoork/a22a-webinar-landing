@@ -3,7 +3,7 @@ import { db } from '../lib/db'
 import { Field, Input } from '../components/ui'
 
 export default function Login({ notAdmin }: { notAdmin?: string }) {
-  const [mode, setMode] = useState<'in' | 'up' | 'reset'>('in')
+  const [mode, setMode] = useState<'in' | 'reset'>('in')
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null)
@@ -15,7 +15,6 @@ export default function Login({ notAdmin }: { notAdmin?: string }) {
     setMsg(null)
     try {
       if (mode === 'in') await db.signIn(email, pw)
-      if (mode === 'up') { await db.signUp(email, pw); setMsg({ text: 'Account created. Check your email to confirm, then sign in. An existing admin must add your email in Settings → Team before you can see data.' }) }
       if (mode === 'reset') { await db.resetPassword(email); setMsg({ text: 'Password reset email sent.' }) }
     } catch (err) {
       setMsg({ text: (err as Error).message, err: true })
@@ -33,22 +32,22 @@ export default function Login({ notAdmin }: { notAdmin?: string }) {
         </div>
         {notAdmin ? (
           <>
-            <p><strong>{notAdmin}</strong> is signed in but isn't on the admin list yet.</p>
-            <p className="muted small">Ask an existing admin to add this email in <em>Settings → Team</em>. If you are setting up for the first time, add yourself with the SQL at the bottom of <code>supabase/schema.sql</code>.</p>
+            <p><strong>{notAdmin}</strong> is signed in but isn't on the list of people who can open this dashboard.</p>
+            <p className="muted small">Ask HR to add this email under <em>Settings → Team</em>.</p>
             <button type="button" className="btn" onClick={() => db.signOut()}>Sign out</button>
           </>
         ) : (
           <>
-            <h2>{mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Reset password'}</h2>
+            <h2>{mode === 'in' ? 'Sign in' : 'Reset password'}</h2>
             <Field label="Email"><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></Field>
-            {mode !== 'reset' && <Field label="Password"><Input type="password" required minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete={mode === 'up' ? 'new-password' : 'current-password'} /></Field>}
+            {mode !== 'reset' && <Field label="Password"><Input type="password" required minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></Field>}
             {msg && <p className={msg.err ? 'error-text' : 'ok-text'}>{msg.text}</p>}
-            <button className="btn btn-primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Send reset link'}</button>
+            <button className="btn btn-primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Send reset link'}</button>
             <div className="login-links">
               {mode !== 'in' && <button type="button" className="link" onClick={() => setMode('in')}>Back to sign in</button>}
-              {mode === 'in' && <button type="button" className="link" onClick={() => setMode('up')}>Create an account</button>}
               {mode === 'in' && <button type="button" className="link" onClick={() => setMode('reset')}>Forgot password?</button>}
             </div>
+            <p className="muted small">Only people HR has added can sign in.</p>
           </>
         )}
       </form>

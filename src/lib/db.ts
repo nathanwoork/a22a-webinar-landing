@@ -80,15 +80,16 @@ export function isPublicKey(key: string) {
 }
 
 export function getConnection(): { url: string; key: string; source: 'env' | 'browser' | 'link' } | null {
+  // A site built for one database never lets a link point it at another.
+  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+  if (url && key) return { url, key, source: 'env' }
   // An employment-form link can carry the project address, so it opens on a new hire's phone.
   try {
     const m = location.hash.match(/^#\/form\/[^?]+\?(?:.*&)?c=([^&]+)/)
     const c = m && JSON.parse(atob(decodeURIComponent(m[1])))
     if (c?.u && c?.k && isPublicKey(c.k)) return { url: c.u, key: c.k, source: 'link' }
   } catch { /* ignore */ }
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
-  if (url && key) return { url, key, source: 'env' }
   try {
     const saved = JSON.parse(store.getItem(LS_CONN) || 'null')
     if (saved?.url && saved?.key) return { ...saved, source: 'browser' }
@@ -129,6 +130,8 @@ export interface DB {
   signIn(email: string, password: string): Promise<void>
   signUp(email: string, password: string): Promise<void>
   resetPassword(email: string): Promise<void>
+  /** For the person signed in. */
+  changePassword(password: string): Promise<void>
   signOut(): Promise<void>
   isAdmin(): Promise<boolean>
 }
@@ -149,9 +152,15 @@ function supabaseDB(url: string, key: string): DB {
   return {
     mode: 'supabase',
     async list(table, eq) {
-      let q = sb.from(table).select('*')
-      for (const [k, v] of Object.entries(eq || {})) q = q.eq(k, v as string)
-      return check(await q.order('created_at', { ascending: true })) as never
+      // The server sends at most 1,000 rows at a time.
+      const out: unknown[] = []
+      for (let from = 0; ; from += 1000) {
+        let q = sb.from(table).select('*')
+        for (const [k, v] of Object.entries(eq || {})) q = q.eq(k, v as string)
+        const page = check(await q.order('created_at', { ascending: true }).order('id').range(from, from + 999)) as unknown[]
+        out.push(...page)
+        if (page.length < 1000) return out as never
+      }
     },
     async get(table, id) {
       return check(await sb.from(table).select('*').eq('id', id).maybeSingle()) as never
@@ -218,6 +227,10 @@ function supabaseDB(url: string, key: string): DB {
     },
     async resetPassword(email) {
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })
+      if (error) throw new Error(error.message)
+    },
+    async changePassword(password) {
+      const { error } = await sb.auth.updateUser({ password })
       if (error) throw new Error(error.message)
     },
     async signOut() {
@@ -349,6 +362,7 @@ function demoDB(): DB {
     async signIn() {},
     async signUp() {},
     async resetPassword() {},
+    async changePassword() {},
     async signOut() {},
     async isAdmin() {
       return true
@@ -387,5 +401,7 @@ export async function initDB() {
     return
   }
   const conn = getConnection()
+  // A hosted site for real staff must never open with sample data instead.
+  if (!conn && import.meta.env.VITE_STORAGE === 'supabase') throw new Error('The staff database is not connected to this site yet.')
   db = conn ? supabaseDB(conn.url, conn.key) : demoDB()
 }

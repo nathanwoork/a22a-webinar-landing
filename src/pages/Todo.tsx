@@ -5,7 +5,7 @@ import { useData, useToast } from '../lib/store'
 import { db } from '../lib/db'
 import { SOURCE_LABEL, useTodos, type OwnTodo, type TodoItem, type TodoSource } from '../lib/todos'
 import { Card, Empty, Field, Input, Modal, PageHead, Select, Tabs, Textarea } from '../components/ui'
-import { diffDays, fmtDate, type ReviewItem } from '../../supabase/functions/_shared/hr.ts'
+import { ASK_LABEL, diffDays, fmtDate, hasDetail, type AskField, type ReviewItem, type Staff } from '../../supabase/functions/_shared/hr.ts'
 
 /** Only web addresses are kept, so a saved link can never run code. */
 const webLink = (v: string) => {
@@ -17,19 +17,33 @@ const webLink = (v: string) => {
   } catch { return undefined }
 }
 
+/** Fills in the staff detail a question asks for, right in the list. */
+function DetailInput({ s, k }: { s: Staff; k: AskField }) {
+  const { reload } = useData()
+  const toast = useToast()
+  const [v, setV] = useState(hasDetail(s, k) ? String(s[k]) : '')
+  const save = async () => {
+    const next = v.trim()
+    if (!next || next === s[k]) return
+    try { await db.update<Staff>('staff', s.id, { [k]: next }); await reload(); toast('Saved to the staff record') } catch (e) { toast((e as Error).message, 'error') }
+  }
+  return <Field label={ASK_LABEL[k]}><Input className="input input-sm" type={k === 'position' ? 'text' : 'date'} value={v} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></Field>
+}
+
 export function TodoRow({ t, onProfile }: { t: TodoItem; onProfile?: boolean }) {
   const { staff, today, reload } = useData()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [edit, setEdit] = useState(false)
   const [answer, setAnswer] = useState(t.ask?.answer || '')
+  const about = staff.find((s) => s.id === t.staff_id)
   const person = !onProfile && staff.find((s) => s.id === t.staff_id)
   const named = !!person && !t.title.includes(person.preferred_name || person.full_name)
   const days = t.due ? diffDays(today, t.due) : null
   const tick = async (done: boolean) => {
     setBusy(true)
     try {
-      if (t.ask) await db.update<ReviewItem>('review_items', t.ask.id, { done, answer: answer.trim() || null })
+      if (t.ask) await db.update<ReviewItem>('review_items', t.ask.id, { done, done_on: done ? today : null, answer: answer.trim() || null })
       else await t.tick!(done)
       await reload()
     } catch (e) { toast((e as Error).message, 'error') } finally { setBusy(false) }
@@ -47,7 +61,8 @@ export function TodoRow({ t, onProfile }: { t: TodoItem; onProfile?: boolean }) 
       <div className="grow">
         <div className="rq">{t.title}</div>
         {t.detail && <div className="muted small pre">{t.detail}</div>}
-        {t.ask && !t.done && <Input className="input input-sm todo-answer" placeholder="Type the answer, then tick it off" aria-label={`Answer: ${t.title}`} value={answer} onChange={(e) => setAnswer(e.target.value)} onBlur={keepAnswer} />}
+        {t.ask?.fields?.length && about && !t.done ? <div className="todo-fields">{t.ask.fields.map((k) => <DetailInput key={k} s={about} k={k} />)}</div> : null}
+        {t.ask && !t.done && !t.ask.fields?.length && <Input className="input input-sm todo-answer" placeholder="Type the answer, then tick it off" aria-label={`Answer: ${t.title}`} value={answer} onChange={(e) => setAnswer(e.target.value)} onBlur={keepAnswer} />}
         <div className="todo-links small">
           <span className="muted">{SOURCE_LABEL[t.source]}</span>
           {named && <Link to={`/staff/${t.staff_id}`}>{person ? person.full_name : ''}</Link>}

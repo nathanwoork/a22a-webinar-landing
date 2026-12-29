@@ -3,9 +3,9 @@
 import { useMemo } from 'react'
 import { useData } from './store'
 import { db } from './db'
-import { checkedFinding, complianceFindings, deadlines, dutyState, DUTIES, findingKey, STAMP_EXEMPT, type ComplianceCheck } from './compliance'
+import { checkedFinding, complianceFindings, deadlines, deadlinesFrom, dutyState, DUTIES, findingKey, STAMP_EXEMPT, type ComplianceCheck } from './compliance'
 import {
-  addDays, diffDays, fmtDate, fmtMoney, isActive, iso, NOT_NEEDED, offboardingTasks, onboardingTasks, parts, probationEnd, staffStatus,
+  addDays, answeredByRecord, diffDays, fmtDate, fmtMoney, isActive, iso, NOT_NEEDED, offboardingTasks, onboardingTasks, parts, probationEnd, staffStatus,
   type Checklist, type JobDescription, type ReviewItem, type SalaryChange, type Staff,
 } from '../../supabase/functions/_shared/hr.ts'
 
@@ -50,7 +50,7 @@ export async function setChecklistTask(s: Staff, field: 'checklist' | 'offboardi
   cur[key] = { ...(cur[key] || {}), done, date: done ? today : null, note: note ?? (old === NOT_NEEDED ? null : old ?? null) }
   await db.update<Staff>('staff', s.id, { [field]: cur } as Partial<Staff>)
   if (field !== 'checklist') return
-  for (const r of review) if (r.staff_id === s.id && r.task === key && r.done !== done) await db.update<ReviewItem>('review_items', r.id, { done })
+  for (const r of review) if (r.staff_id === s.id && r.task === key && r.done !== done) await db.update<ReviewItem>('review_items', r.id, { done, done_on: done ? today : null })
 }
 
 async function setCheck(key: string, on: boolean, checks: ComplianceCheck[], today: string) {
@@ -123,7 +123,13 @@ export function buildTodos({ staff, changes, leave, docs, jds, review, checks, t
   })
 
   const { y, m } = parts(today)
-  for (const d of deadlines(iso(y, m, 1), addDays(today, 60))) {
+  // Leave counts depend on the holiday list, so next year's dates are needed before the year starts.
+  for (const year of m >= 10 ? [y, y + 1] : [y]) {
+    if (new RegExp(`^\\s*${year}-`, 'm').test(settings.holidays)) continue
+    out.push({ id: `holidays-${year}`, source: 'legal', title: `Add the ${year} public holidays`, detail: 'Leave is counted from this list. Clears once the dates are in Settings.', due: iso(year - 1, 12, 15), done: false, to: '/settings', toLabel: 'Settings' })
+  }
+
+  for (const d of deadlines(deadlinesFrom(today), addDays(today, 60))) {
     const c = checks.find((x) => x.key === d.key)
     out.push({ id: `law-${d.key}`, source: 'legal', title: d.title, detail: d.detail, due: d.date, done: !!c, done_on: c?.done_on, to: '/compliance?tab=deadlines', toLabel: 'Deadlines', tick: (on) => setCheck(d.key, on, checks, today) })
   }
@@ -147,8 +153,8 @@ export function buildTodos({ staff, changes, leave, docs, jds, review, checks, t
   for (const r of review) {
     if (r.task && covered.has(`${r.staff_id}:${r.task}`)) continue
     out.push({
-      id: `ask-${r.id}`, source: 'question', title: r.question, detail: r.done && r.answer ? `Answer: ${r.answer}` : r.detail, done: r.done, staff_id: r.staff_id,
-      ask: r, ...(r.staff_id && byId.has(r.staff_id) ? { to: `/staff/${r.staff_id}`, toLabel: 'Staff record' } : {}), tick: (done) => db.update<ReviewItem>('review_items', r.id, { done }),
+      id: `ask-${r.id}`, source: 'question', title: r.question, detail: r.done && r.answer ? `Answer: ${r.answer}` : r.detail, done: r.done, done_on: r.done_on, staff_id: r.staff_id,
+      ask: r, ...(r.staff_id && byId.has(r.staff_id) ? { to: `/staff/${r.staff_id}`, toLabel: 'Staff record' } : {}), tick: answeredByRecord(r, byId.get(r.staff_id || '')) ? undefined : (done) => db.update<ReviewItem>('review_items', r.id, { done, done_on: done ? today : null }),
     })
   }
 
